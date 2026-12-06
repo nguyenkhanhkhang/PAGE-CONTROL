@@ -44,23 +44,59 @@
 
     let cfg = Object.assign({ owner: PRESET.owner, repo: PRESET.repo, branch: PRESET.branch || 'main', path: PRESET.path || defaultPath(), token: '', include: '', exclude: '' }, loadJSON(CFG_KEY, {}));
     let meta = Object.assign({ sha: null, letag: null, base: null, dirty: false, localChangedAt: 0 }, loadJSON(META_KEY, {}));
-    const saveCfg = () => LS.setItem(CFG_KEY, JSON.stringify(cfg));
-    const saveMeta = () => LS.setItem(META_KEY, JSON.stringify(meta));
-    const configured = () => !!(cfg.owner && cfg.repo && cfg.token);
-
-    // Thiết lập nhanh từ địa chỉ: #ghs=TOKEN&owner=...&repo=...&branch=...
-    (function importFromHash() {
-        try {
-            const p = new URLSearchParams(location.hash.replace(/^#/, ''));
-            if (!p.get('ghs')) return;
+    // V14.6 storage fix: sync state and recovery snapshots live in IndexedDB.
+    let syncDB, storageReady = false, storageFault = null, writes = Promise.resolve();
+    function openSyncDB() {
+        return new Promise((resolve, reject) => {
+            const req = indexedDB.open('FCC_GitHubSync_v1', 1);
+            req.onupgradeneeded = () => req.result.createObjectStore('state');
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+            req.onblocked = () => reject(new Error('IndexedDB đang bị khóa bởi tab khác.'));
+        });
+    }
+    function dbOp(key, value, mode = 'get') {
+        return new Promise((resolve, reject) => {
+            const tx = syncDB.transaction('state', mode === 'get' ? 'readonly' : 'readwrite');
+            const store = tx.objectStore('state');
+            const req = mode === 'get' ? store.get(key) : mode === 'delete' ? store.delete(key) : store.put(value, key);
+            tx.oncomplete = () => resolve(req.result);
+            tx.onabort = tx.onerror = () => reject(tx.error || req.error || new Error('IndexedDB không lưu được dữ liệu.'));
+        });
+    }
+    function persist(key, value, mode = 'put') {
+        const copy = mode === 'put' ? JSON.parse(JSON.stringify(value)) : undefined;
+        const job = writes.then(() => dbOp(key, copy, mode));
+        writes = job.catch(e => { storageFault = e; setStatus('err', 'Không lưu được trạng thái đồng bộ: ' + e.message); });
+        return job;
+    }
+    const saveCfg = () => persist(CFG_KEY, cfg);
+    const saveMeta = () => persist(META_KEY, meta);
+    const configured = () => !!(storageReady && cfg.owner && cfg.repo && cfg.token);
+    async function initStorage() {
+        syncDB = await openSyncDB();
+        for (const key of [CFG_KEY, META_KEY, BACKUP_KEY]) {
+            let value = await dbOp(key);
+            if (value === undefined) {
+                value = loadJSON(key, null);
+                if (value !== null) await dbOp(key, value, 'put');
+            }
+            if (value !== undefined && value !== null) {
+                if (key === CFG_KEY) cfg = Object.assign(cfg, value);
+                if (key === META_KEY) meta = Object.assign(meta, value);
+                LS.removeItem(key); // only after committed migration
+            }
+        }
+        const p = new URLSearchParams(location.hash.replace(/^#/, ''));
+        if (p.get('ghs')) {
             cfg.token = p.get('ghs');
-            if (p.get('owner')) cfg.owner = p.get('owner');
-            if (p.get('repo')) cfg.repo = p.get('repo');
-            if (p.get('branch')) cfg.branch = p.get('branch');
-            saveCfg();
+            for (const k of ['owner', 'repo', 'branch']) if (p.get(k)) cfg[k] = p.get(k);
+            await saveCfg();
             history.replaceState(null, '', location.pathname + location.search);
-        } catch (e) { /* bỏ qua */ }
-    })();
+        }
+        pats = compile(cfg);
+        storageReady = true;
+    }
 
     let syncing = false, again = false, muted = false, changeSeq = 0, lastCheckAt = 0, lastSig = '';
     let syncBatchDepth = 0, syncBatchChanged = false;
@@ -161,7 +197,7 @@
         err:   ['err',   'Lỗi đồng bộ',   'Đồng bộ lỗi.']
     };
     function setStatus(state, msg) {
-        if (!configured()) state = 'off';
+        if (!configured() && state !== 'err') state = 'off';
         cur = { state: state, msg: msg || ST[state][2] };
         renderStatus();
     }
@@ -192,7 +228,7 @@
         const ent = Array.isArray(arr) ? arr.find(x => x.name === namePart() && x.type === 'file') : null;
         const sha = ent ? ent.sha : null;
         const unchanged = !!(sha && sha === meta.sha);
-        if (unchanged && etag && etag !== meta.letag) { meta.letag = etag; saveMeta(); }
+        if (unchanged && etag && etag !== meta.letag) { meta.letag = etag; await saveMeta(); }
         return { sha: sha, unchanged: unchanged };
     }
     // Tải nội dung file dạng văn bản thô (không qua base64 nên nhanh hơn nhiều)
@@ -454,41 +490,29 @@
     }
 
     function setLocal(out) {
-        const writeSnapshot = () => silently(() => {
-            // Free keys removed by the incoming snapshot before writing replacements. This matters
-            // on phones, where writing first and deleting stale values afterward can exceed quota.
-            scopedKeys().forEach(k => { if (!(k in out)) LS.removeItem(k); });
-            Object.keys(out).forEach(k => { if (LS.getItem(k) !== out[k]) LS.setItem(k, out[k]); });
-        });
+        const previous = snapshot();
+        const changed = Object.keys(previous).filter(k => !(k in out) || previous[k] !== out[k]);
+        const incoming = Object.keys(out).filter(k => previous[k] !== out[k]);
         try {
-            writeSnapshot();
+            silently(() => {
+                changed.forEach(k => LS.removeItem(k));
+                incoming.forEach(k => LS.setItem(k, out[k]));
+            });
         } catch (error) {
-            const quotaExceeded = error && (
-                error.name === 'QuotaExceededError' || error.code === 22 || error.code === 1014 ||
-                /quota|storage.*full/i.test(error.message || '')
-            );
-            if (!quotaExceeded) throw error;
-
-            // The GitHub copy is the recovery source; release the duplicate local restore snapshot,
-            // then retry the same incoming state once.
-            try { silently(() => LS.removeItem(BACKUP_KEY)); } catch (cleanupError) { /* best effort */ }
             try {
-                writeSnapshot();
-            } catch (retryError) {
-                const storageError = new Error('Dung lượng trình duyệt trên thiết bị đã đầy. Đã thử bỏ bản sao lưu cục bộ nhưng vẫn không đủ chỗ để nhận dữ liệu GitHub. Hãy giải phóng dung lượng của Kho trên thiết bị rồi đồng bộ lại.');
-                storageError.name = 'QuotaExceededError';
-                throw storageError;
+                silently(() => {
+                    incoming.forEach(k => LS.removeItem(k));
+                    changed.forEach(k => LS.setItem(k, previous[k]));
+                });
+            } catch (rollbackError) {
+                throw new Error('Không thể hoàn tác đầy đủ. Bản sao trước khi ghi vẫn nằm trong IndexedDB; hãy khôi phục bản sao lưu.');
             }
+            throw new Error('Không đủ dung lượng để nhận dữ liệu GitHub hoặc không thể ghi bộ nhớ. Đã hoàn tác; bản sao lưu vẫn được giữ.');
         }
     }
-    function backupLocal(data) {
-        try {
-            const serialized = JSON.stringify({ at: Date.now(), data: data });
-            // Large full snapshots duplicate the entire app state and frequently fill mobile storage.
-            // GitHub keeps the authoritative copy, so retain only small local restore points.
-            if (serialized.length > 262144) { silently(() => LS.removeItem(BACKUP_KEY)); return; }
-            silently(() => LS.setItem(BACKUP_KEY, serialized));
-        } catch (e) { /* hết dung lượng thì bỏ qua */ }
+
+    async function backupLocal(data) {
+        await persist(BACKUP_KEY, { at: Date.now(), data: data });
     }
 
     // Một vòng đồng bộ 2 chiều. Trả về { reload } nếu dữ liệu máy này vừa được cập nhật từ GitHub.
@@ -523,7 +547,7 @@
         }
 
         let reload = false;
-        if (m.changedLocal) { backupLocal(localData); setLocal(m.out); reload = true; }
+        if (m.changedLocal) { await backupLocal(localData); setLocal(m.out); reload = true; }
 
         let newSha = head.sha;
         if (m.needPush) {
@@ -545,7 +569,7 @@
         meta.sha = newSha; meta.base = nb;
         if (JSON.stringify(extra).length < 200000) meta.extra = extra; else delete meta.extra;
         meta.dirty = (changeSeq !== seq0);                                // có thay đổi mới trong lúc đồng bộ -> chạy thêm vòng nữa
-        saveMeta();
+        await saveMeta();
         lastSig = m.changedLocal ? sig() : sig0;
         lastCheckAt = Date.now();
         if (meta.dirty) again = true;
@@ -591,9 +615,9 @@
         changeSeq++;
         const was = meta.dirty;
         meta.dirty = true; meta.localChangedAt = Date.now();
-        if (!was) saveMeta();
+        if (!was) saveMeta().catch(() => {});
         clearTimeout(pushTimer);
-        pushTimer = setTimeout(() => { saveMeta(); whenIdle(autoSync, 1500); }, PRESET.delayMs >= 0 ? PRESET.delayMs : 1000);
+        pushTimer = setTimeout(() => { saveMeta().catch(() => {}); whenIdle(autoSync, 1500); }, PRESET.delayMs >= 0 ? PRESET.delayMs : 1000);
         if (!syncing && cur.state !== 'dirty') setStatus('dirty');
     }
 
@@ -661,7 +685,7 @@
                 else noteChange();
             }
             clearTimeout(pushTimer);
-            if (meta.dirty) { saveMeta(); autoSync(); }
+            if (meta.dirty) { saveMeta().catch(() => {}); autoSync(); }
             return;
         }
         if (!PRESET.pullOnOpen) return;                                   // chế độ "chỉ khi có thay đổi": quay lại tab không gọi GitHub
@@ -725,7 +749,7 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
     <button class="b d" id="off" type="button">Ngắt kết nối máy này</button>
   </div>
   <pre class="keys" id="keys" style="display:none"></pre>
-  <p class="note">Sau khi kết nối, app tự đồng bộ dữ liệu Kho mỗi khi bạn thao tác và khi mở app. File tải lên từ máy được lưu riêng trong thư mục fcc-media/page-control của repo, còn nội dung bài và thông tin file được đồng bộ qua localStorage. Nếu giới hạn key đồng bộ, hãy gồm fb_post_library_v12. Dùng repo private và cùng cấu hình GitHub Sync trên mọi máy. File tối đa 50 MiB; tệp lớn hơn nên dùng dịch vụ lưu trữ media riêng. GitHub lưu lịch sử các phiên bản file trong repo.</p>
+  <p class="note">Sau khi kết nối, app tự đồng bộ dữ liệu Kho mỗi khi bạn thao tác và khi mở app. File tải lên từ máy được lưu riêng trong thư mục fcc-media/page-control của repo, còn nội dung bài và thông tin file được đồng bộ qua localStorage. Nếu giới hạn key đồng bộ, hãy gồm fb_post_library_v12. Dùng repo private và cùng cấu hình GitHub Sync trên mọi máy. Metadata và bản sao lưu được lưu trong IndexedDB. File tối đa 50 MiB; tệp lớn hơn nên dùng dịch vụ lưu trữ media riêng. GitHub lưu lịch sử các phiên bản file trong repo.</p>
 </div></div>`;
         (document.body || document.documentElement).appendChild(host);
         const $ = id => root.getElementById(id);
@@ -758,19 +782,24 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
         };
 
         $('connect').onclick = async () => {
+            if (!storageReady) { setStatus('err', 'IndexedDB chưa sẵn sàng. Hãy tải lại trang.'); return; }
+            if (syncing) return;
+            try {
             const next = readForm();
             if (!next.owner || !next.repo || !next.token) { setStatus('err', 'Nhập đủ tài khoản, repo và token.'); return; }
             if (next.owner !== cfg.owner || next.repo !== cfg.repo || next.branch !== cfg.branch || next.path !== cfg.path) {
-                meta = { sha: null, letag: null, base: null, dirty: false, localChangedAt: 0 }; saveMeta();
+                meta = { sha: null, letag: null, base: null, dirty: false, localChangedAt: 0 }; await saveMeta();
             }
-            cfg = next; pats = compile(cfg); saveCfg();
+            cfg = next; pats = compile(cfg); await saveCfg();
             const res = await runSync();
             if (cur.state === 'err') return;
             startWatching(); close();
             if (res.reload) reloadOnce();
+            } catch (e) { setStatus('err', 'Lỗi: ' + e.message); }
         };
         $('syncnow').onclick = () => { if (!configured()) { setStatus('err', 'Chưa kết nối GitHub.'); return; } autoSync(); };
         $('pull').onclick = async () => {
+            if (syncing) return;
             if (!configured()) { setStatus('err', 'Chưa kết nối GitHub.'); return; }
             if (!confirm('Ghi đè TOÀN BỘ dữ liệu máy này bằng dữ liệu trên GitHub?')) return;
             try {
@@ -778,29 +807,37 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                 const head = await remoteHead(false);
                 const doc = head.sha ? await fetchDoc() : null;
                 if (!doc) { setStatus('ok', 'Chưa có file dữ liệu trên GitHub.'); return; }
-                backupLocal(snapshot());
+                await backupLocal(snapshot());
                 const out = {};
                 Object.keys(doc.data || {}).forEach(k => { if (inScope(k)) { const v = doc.data[k]; out[k] = typeof v === 'string' ? v : JSON.stringify(v); } });
                 setLocal(out);
-                meta.sha = head.sha; meta.letag = null; meta.base = await hashMap(out); meta.dirty = false; delete meta.extra; saveMeta();
+                meta.sha = head.sha; meta.letag = null; meta.base = await hashMap(out); meta.dirty = false; delete meta.extra; await saveMeta();
                 reloadOnce();
             } catch (e) { setStatus('err', 'Lỗi: ' + e.message); }
         };
         $('restore').onclick = async () => {
-            const b = loadJSON(BACKUP_KEY, null);
+            if (!storageReady || syncing) return;
+            try {
+            await writes;
+            const b = await dbOp(BACKUP_KEY);
             if (!b || !b.data) { setStatus('err', 'Chưa có bản sao lưu nào trên máy này.'); return; }
             if (!confirm('Khôi phục dữ liệu máy này về bản sao lưu lúc ' + new Date(b.at).toLocaleString() + ' và đẩy lên GitHub?')) return;
             setLocal(b.data);
-            changeSeq++; meta.dirty = true; meta.localChangedAt = Date.now(); saveMeta();
+            changeSeq++; meta.dirty = true; meta.localChangedAt = Date.now(); await saveMeta();
             await runSync();
             if (cur.state !== 'err') reloadOnce();
+            } catch (e) { setStatus('err', 'Lỗi: ' + e.message); }
         };
-        $('off').onclick = () => {
+        $('off').onclick = async () => {
+            if (!storageReady || syncing) return;
+            try {
             if (!confirm('Ngắt kết nối GitHub trên máy này? (Dữ liệu trong app vẫn giữ nguyên)')) return;
+            await persist(CFG_KEY, undefined, 'delete'); await persist(META_KEY, undefined, 'delete');
             silently(() => { LS.removeItem(CFG_KEY); LS.removeItem(META_KEY); });
             clearInterval(watchTimer); watchTimer = null; clearTimeout(pushTimer); clearTimeout(retryTimer);
             cfg = Object.assign({}, cfg, { token: '' }); meta = { sha: null, letag: null, base: null, dirty: false, localChangedAt: 0 };
             fill(); setStatus('off');
+            } catch (e) { setStatus('err', 'Lỗi: ' + e.message); }
         };
     }
     const startUI = () => whenIdle(buildUI, 3000);
@@ -826,9 +863,8 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
             startWatching();
         })();
     }
-    if (PRESET.pullOnOpen) boot();                            // đồng bộ NGAY khi mở app, không chờ trình duyệt rảnh
-    else if (document.readyState === 'complete') whenIdle(boot, 3000);
-    else window.addEventListener('load', () => whenIdle(boot, 3000));
+    initStorage().then(() => { if (PRESET.pullOnOpen) boot(); else whenIdle(boot, 3000); })
+        .catch(e => setStatus('err', 'Không mở được kho IndexedDB: ' + e.message));
 })();
 </script>
 
@@ -5726,25 +5762,9 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 );
                 if (!quotaExceeded) throw error;
 
-                // GitHub Sync keeps a full local snapshot as a convenience backup. It can duplicate
-                // the whole library and fill localStorage, so discard that recoverable copy once,
-                // then retry the real library write before asking the user to remove any posts.
-                let removedBackup = false;
-                try {
-                    if (localStorage.getItem('ghs_backup_v1') !== null) {
-                        localStorage.removeItem('ghs_backup_v1');
-                        removedBackup = true;
-                    }
-                } catch (cleanupError) { console.warn('Không dọn được bản sao lưu GitHub Sync cũ:', cleanupError); }
-
-                try {
-                    localStorage.setItem('fb_post_library_v12', serialized);
-                    if (removedBackup) showToast('Đã dọn bản sao lưu cục bộ cũ của GitHub Sync để giải phóng dung lượng.', 'warning');
-                } catch (retryError) {
-                    const storageError = new Error('Dung lượng lưu trữ trình duyệt đã đầy' + (removedBackup ? ' ngay cả sau khi dọn bản sao lưu cũ' : '') + '. Hãy xuất bản sao lưu rồi xóa bớt bài cũ trong Kho hoặc chọn chế độ dùng trực tiếp.');
-                    storageError.name = 'QuotaExceededError';
-                    throw storageError;
-                }
+                const storageError = new Error('Dung lượng dữ liệu ứng dụng trong trình duyệt đã đầy. Metadata GitHub đã được chuyển sang IndexedDB; hãy xuất bản sao lưu trước khi giảm dữ liệu trong Kho.');
+                storageError.name = 'QuotaExceededError';
+                throw storageError;
             }
             updateLibraryBadgeCount();
         }
