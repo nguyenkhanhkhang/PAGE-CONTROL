@@ -3024,6 +3024,9 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         let followerChartInstance = null;
         let chartMetricView = 'both';
         let isCronRunning = true;
+        let schedulerCronTimer = null;
+        let isProcessingScheduledQueue = false;
+        let isCheckingNativePublications = false;
         let pendingImportTokenPages = [];
         let isBackupTokenMasked = true;
         let fetchedPostsResult = [];
@@ -3037,6 +3040,8 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         let autoSyncTimerInstance = null;
         let autoSyncCountdown = 0;
         let isAutoSyncEnabled = false;
+        let pageSyncInFlight = null;
+        let manualPageSyncPending = false;
 
         // Pre-Execution Review Staging Data
         let preExecutionStagingQueue = [];
@@ -3055,9 +3060,12 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         const IDB_NAME = 'FCC_LocalMediaDB_v14';
         const IDB_VERSION = 1;
         const IDB_STORE = 'local_media_blobs';
+        let localMediaDBConnection = null;
 
         function openLocalMediaDB() {
-            return new Promise((resolve, reject) => {
+            if (localMediaDBConnection) return localMediaDBConnection;
+
+            const connection = new Promise((resolve, reject) => {
                 const req = indexedDB.open(IDB_NAME, IDB_VERSION);
                 req.onupgradeneeded = (e) => {
                     const db = e.target.result;
@@ -3065,9 +3073,30 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                         db.createObjectStore(IDB_STORE, { keyPath: 'id' });
                     }
                 };
-                req.onsuccess = () => resolve(req.result);
+                req.onsuccess = () => {
+                    const db = req.result;
+                    if (localMediaDBConnection !== connection) {
+                        db.close();
+                        return;
+                    }
+                    const forgetConnection = () => {
+                        if (localMediaDBConnection === connection) localMediaDBConnection = null;
+                    };
+                    db.onversionchange = () => {
+                        forgetConnection();
+                        db.close();
+                    };
+                    db.onclose = forgetConnection;
+                    resolve(db);
+                };
                 req.onerror = () => reject(req.error);
+                req.onblocked = () => reject(new Error('IndexedDB media đang bị khóa bởi tab khác.'));
             });
+            localMediaDBConnection = connection;
+            connection.catch(() => {
+                if (localMediaDBConnection === connection) localMediaDBConnection = null;
+            });
+            return connection;
         }
 
         async function saveMediaBlobToIDB(id, fileOrBlob, fileName) {
@@ -3086,7 +3115,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     };
                     store.put(record);
                     tx.oncomplete = () => resolve(true);
-                    tx.onerror = () => reject(tx.error);
+                    tx.onabort = () => reject(tx.error || new Error('Giao dịch IndexedDB media đã bị hủy.'));
                 });
             } catch(e) {
                 console.error('IDB save error:', e);
@@ -3106,8 +3135,8 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                         const tx = db.transaction(IDB_STORE, 'readonly');
                         const store = tx.objectStore(IDB_STORE);
                         const req = store.get(id);
-                        req.onsuccess = () => resolve(req.result ? req.result.blob : null);
-                        req.onerror = () => reject(req.error);
+                        tx.oncomplete = () => resolve(req.result ? req.result.blob : null);
+                        tx.onabort = () => reject(tx.error || new Error('Đã hủy đọc media cục bộ.'));
                     });
                 } catch(e) {
                     console.error('IDB get error:', e);
@@ -3122,7 +3151,13 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 const remoteBlob = mimeType && downloadedBlob.type !== mimeType
                     ? new Blob([downloadedBlob], { type: mimeType })
                     : downloadedBlob;
-                if (id) await saveMediaBlobToIDB(id, remoteBlob, fileName || 'media_upload');
+                if (id) {
+                    try {
+                        await saveMediaBlobToIDB(id, remoteBlob, fileName || 'media_upload');
+                    } catch (error) {
+                        console.warn('Không lưu được bản sao media cục bộ:', error);
+                    }
+                }
                 return remoteBlob;
             } catch(e) {
                 console.error('GitHub media download error:', e);
@@ -3138,7 +3173,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     const store = tx.objectStore(IDB_STORE);
                     store.delete(id);
                     tx.oncomplete = () => resolve(true);
-                    tx.onerror = () => reject(tx.error);
+                    tx.onabort = () => reject(tx.error || new Error('Giao dịch IndexedDB media đã bị hủy.'));
                 });
             } catch(e) {
                 console.error('IDB delete error:', e);
@@ -3159,10 +3194,8 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                         cursor.continue();
                     }
                 };
-                request.onerror = () => reject(request.error || new Error('Không đọc được danh sách media cục bộ.'));
-                tx.oncomplete = () => { db.close(); resolve(records); };
-                tx.onerror = () => { db.close(); reject(tx.error || new Error('Lỗi khi quét IndexedDB.')); };
-                tx.onabort = () => { db.close(); reject(tx.error || new Error('Đã hủy quét IndexedDB.')); };
+                tx.oncomplete = () => resolve(records);
+                tx.onabort = () => reject(tx.error || new Error('Đã hủy quét IndexedDB.'));
             });
         }
 
@@ -3370,15 +3403,6 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             return getLocalDiskFilePath(file) || file?.name || '';
         }
 
-        function pathsMatchByDirectory(requestedPath, availablePath) {
-            const requested = normalizeDiskPath(requestedPath).toLowerCase().split('/').filter(Boolean);
-            const available = normalizeDiskPath(availablePath).toLowerCase().split('/').filter(Boolean);
-            if (requested.length < 2 || available.length < 2) return false;
-            const shorter = requested.length <= available.length ? requested : available;
-            const longer = requested.length <= available.length ? available : requested;
-            return shorter.every((part, index) => part === longer[longer.length - shorter.length + index]);
-        }
-
         /** Lấy tên file cuối cùng để dùng cho phần hiển thị hoặc thông tin media, không dùng để tự ghép. */
         function cleanExtractFilename(rawPath) {
             if (!rawPath) return '';
@@ -3417,77 +3441,116 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 .replace(/[^a-z0-9]/g, '');      // Bỏ ký tự đặc biệt
         }
 
-        /**
-         * Tính toán độ tương đồng giữa 2 chuỗi tên tệp (0.0 -> 1.0)
-         */
-        function calculateStringSimilarity(str1, str2) {
-            const s1 = simplifySlug(str1);
-            const s2 = simplifySlug(str2);
-            if (!s1 || !s2) return 0;
-            if (s1 === s2) return 1.0;
-
-            // Kiểm tra chứa nhau
-            if (s1.includes(s2) || s2.includes(s1)) {
-                return Math.min(s1.length, s2.length) / Math.max(s1.length, s2.length) * 0.92;
-            }
-
-            // Bigram Dice coefficient
-            const getBigrams = (s) => {
-                const bg = new Set();
-                for (let i = 0; i < s.length - 1; i++) {
-                    bg.add(s.substring(i, i + 2));
-                }
-                return bg;
-            };
-
-            const b1 = getBigrams(s1);
-            const b2 = getBigrams(s2);
-            let intersect = 0;
-            b1.forEach(item => { if (b2.has(item)) intersect++; });
-
-            const total = b1.size + b2.size;
-            return total > 0 ? (2.0 * intersect) / total : 0;
+        function getMatchBigrams(value) {
+            const bigrams = new Set();
+            for (let i = 0; i < value.length - 1; i++) bigrams.add(value.substring(i, i + 2));
+            return bigrams;
         }
 
-        /** Tự ghép theo đường dẫn thư mục; gợi ý gần đúng cũng so sánh toàn bộ đường dẫn. */
-        function evaluateFileMatch(requestedRaw, availableFiles, assignedFiles = new Set()) {
-            if (!requestedRaw || !availableFiles || !availableFiles.length) {
-                return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+        function createFileMatchIndex(files) {
+            const byPath = new Map();
+            const byDirectorySuffix = new Map();
+            const candidates = [];
+
+            function addToIndex(index, key, file) {
+                if (!index.has(key)) index.set(key, []);
+                index.get(key).push(file);
             }
 
-            const cleanReq = normalizeDiskPath(requestedRaw);
-            const requestedSegments = cleanReq.split('/').filter(Boolean);
-            if (requestedSegments.length < 2) return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+            for (const file of files) {
+                const rawPath = getLocalDiskFilePath(file);
+                if (!rawPath) continue;
+                const path = normalizeDiskPath(rawPath);
+                const key = path.toLowerCase();
+                const parts = key.split('/').filter(Boolean);
+                if (parts.length < 2) continue;
 
-            const candidates = availableFiles.filter(file => !assignedFiles.has(file) && getLocalDiskFilePath(file));
-            const exactMatches = candidates.filter(file => normalizeDiskPath(getLocalDiskFilePath(file)).toLowerCase() === cleanReq.toLowerCase());
-            if (exactMatches.length === 1) return { matchedFile: exactMatches[0], matchType: 'path_exact', suggestion: null, score: 1.0 };
-            if (exactMatches.length > 1) return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+                addToIndex(byPath, key, file);
+                for (let start = 1; start < parts.length - 1; start++) {
+                    addToIndex(byDirectorySuffix, parts.slice(start).join('/'), file);
+                }
+                candidates.push({ file, path, slug: null, bigrams: null });
+            }
 
-            const pathMatches = candidates.filter(file => pathsMatchByDirectory(cleanReq, getLocalDiskFilePath(file)));
-            if (pathMatches.length === 1) return { matchedFile: pathMatches[0], matchType: 'path_match', suggestion: null, score: 0.98 };
-            if (pathMatches.length > 1) return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+            return { byPath, byDirectorySuffix, candidates };
+        }
 
-            // Gợi ý không tự gán; so sánh đường dẫn đầy đủ để thư mục vẫn tham gia tính điểm.
+        function findUniqueDiskFile(groups, assignedFiles) {
+            let file = null;
+            for (const group of groups) {
+                if (!group) continue;
+                for (const candidate of group) {
+                    if (assignedFiles.has(candidate)) continue;
+                    if (file) return { file: null, ambiguous: true };
+                    file = candidate;
+                }
+            }
+            return { file, ambiguous: false };
+        }
+
+        /** Ghép theo thư mục trước, giữ thứ tự tệp gốc khi hai gợi ý có cùng điểm. */
+        function evaluateFileMatch(requestedRaw, availableFiles, assignedFiles = new Set(), matchIndex = null) {
+            const noMatch = { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+            if (!requestedRaw || !availableFiles || !availableFiles.length) return noMatch;
+
+            const requestedPath = normalizeDiskPath(requestedRaw);
+            if (requestedPath.split('/').filter(Boolean).length < 2) return noMatch;
+
+            const { byPath, byDirectorySuffix, candidates } = matchIndex || createFileMatchIndex(availableFiles);
+            const exact = findUniqueDiskFile([byPath.get(requestedPath.toLowerCase())], assignedFiles);
+            if (exact.file) return { matchedFile: exact.file, matchType: 'path_exact', suggestion: null, score: 1.0 };
+            if (exact.ambiguous) return noMatch;
+
+            const directoryParts = normalizeDiskPath(requestedPath).toLowerCase().split('/').filter(Boolean);
+            if (directoryParts.length >= 2) {
+                const fullKey = directoryParts.join('/');
+                const groups = [byDirectorySuffix.get(fullKey)];
+                for (let start = 0; start < directoryParts.length - 1; start++) {
+                    groups.push(byPath.get(directoryParts.slice(start).join('/')));
+                }
+                const directoryMatch = findUniqueDiskFile(groups, assignedFiles);
+                if (directoryMatch.file) return { matchedFile: directoryMatch.file, matchType: 'path_match', suggestion: null, score: 0.98 };
+                if (directoryMatch.ambiguous) return noMatch;
+            }
+
+            const slug = simplifySlug(requestedPath);
+            if (!slug) return noMatch;
+            let requestedBigrams;
             let bestCandidate = null;
             let highestScore = 0;
-            for (let f of candidates) {
-                const availablePath = getLocalDiskFilePath(f);
-                if (normalizeDiskPath(availablePath).split('/').filter(Boolean).length < 2) continue;
-                const score = calculateStringSimilarity(cleanReq, normalizeDiskPath(availablePath));
-                if (score > highestScore) { highestScore = score; bestCandidate = f; }
+
+            for (const entry of candidates) {
+                if (assignedFiles.has(entry.file)) continue;
+                entry.slug ??= simplifySlug(entry.path);
+                if (!entry.slug) continue;
+
+                let score;
+                if (slug === entry.slug) {
+                    score = 1;
+                } else if (slug.includes(entry.slug) || entry.slug.includes(slug)) {
+                    score = Math.min(slug.length, entry.slug.length) / Math.max(slug.length, entry.slug.length) * 0.92;
+                } else {
+                    requestedBigrams ??= getMatchBigrams(slug);
+                    entry.bigrams ??= getMatchBigrams(entry.slug);
+                    let intersect = 0;
+                    for (const bigram of requestedBigrams) {
+                        if (entry.bigrams.has(bigram)) intersect++;
+                    }
+                    const total = requestedBigrams.size + entry.bigrams.size;
+                    score = total > 0 ? (2.0 * intersect) / total : 0;
+                }
+
+                if (score > highestScore) {
+                    highestScore = score;
+                    bestCandidate = entry.file;
+                    if (score === 1) break;
+                }
             }
 
             if (bestCandidate && highestScore >= 0.55) {
-                return {
-                    matchedFile: null,
-                    matchType: 'fuzzy_suggestion',
-                    suggestion: bestCandidate,
-                    score: Math.round(highestScore * 100)
-                };
+                return { matchedFile: null, matchType: 'fuzzy_suggestion', suggestion: bestCandidate, score: Math.round(highestScore * 100) };
             }
-
-            return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+            return noMatch;
         }
 
         function parseSpintax(text) {
@@ -3796,12 +3859,15 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         function openLocalExcelImportModal() {
             toggleImportMediaStorageMode();
             populateFolderDropdownSelects();
-            renderLocalExcelPreviewTable();
             document.getElementById('local-excel-import-modal').classList.remove('hidden');
+            renderLocalExcelPreviewTable();
+            renderUnassignedDrawer();
         }
 
         function closeLocalExcelImportModal() {
             document.getElementById('local-excel-import-modal').classList.add('hidden');
+            releaseMediaPreviewUrls(document.getElementById('local-excel-preview-tbody'));
+            releaseMediaPreviewUrls(document.getElementById('unassigned-drawer-grid'));
         }
 
         function clearImportStaging() {
@@ -3968,8 +4034,9 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             }
 
             const assignedFiles = new Set();
+            let matchIndex;
 
-            stagedMatchedLibraryPosts = localExcelRowsParsed.map((item, idx) => {
+            stagedMatchedLibraryPosts = localExcelRowsParsed.map(item => {
                 // Nếu người dùng đã tự gán file thủ công trước đó thì giữ nguyên
                 if (item.manuallyAssigned && item.matchedFile) {
                     assignedFiles.add(item.matchedFile);
@@ -3986,7 +4053,8 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     };
                 }
 
-                const evalRes = evaluateFileMatch(item.filePathReq, loadedLocalFilesList, assignedFiles);
+                matchIndex ??= createFileMatchIndex(loadedLocalFilesList);
+                const evalRes = evaluateFileMatch(item.filePathReq, loadedLocalFilesList, assignedFiles, matchIndex);
                 if (evalRes.matchedFile) {
                     assignedFiles.add(evalRes.matchedFile);
                 }
@@ -4024,6 +4092,8 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         }
 
         function renderLocalExcelPreviewTable() {
+            if (document.getElementById('local-excel-import-modal').classList.contains('hidden')) return;
+
             const tbody = document.getElementById('local-excel-preview-tbody');
             const searchKeyword = (document.getElementById('matrix-table-search')?.value || '').toLowerCase().trim();
 
@@ -4036,6 +4106,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                         </td>
                     </tr>
                 `;
+                releaseMediaPreviewUrls(tbody);
                 updateFilterCounters(0, 0, 0, 0, 0);
                 return;
             }
@@ -4093,12 +4164,13 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
             if (!displayedItems.length) {
                 tbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-slate-500">Không có bài viết nào phù hợp với bộ lọc hiện tại.</td></tr>`;
+                releaseMediaPreviewUrls(tbody);
                 return;
             }
 
             const unassignedList = getUnassignedDiskFiles();
 
-            tbody.innerHTML = displayedItems.map(item => {
+            renderMediaPreviewHtml(tbody, getPreviewUrl => displayedItems.map(item => {
                 const idx = item.originalIndex;
                 const isText = item.mediaType === 'post';
                 let statusHtml = '';
@@ -4115,7 +4187,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 } else if (item.matchedFile) {
                     const sizeMb = (item.matchedFile.size / (1024 * 1024)).toFixed(2);
                     const isVideo = item.matchedFile.type.startsWith('video/') || item.mediaType === 'video' || item.mediaType === 'reel';
-                    const objUrl = URL.createObjectURL(item.matchedFile);
+                    const objUrl = isVideo ? '' : getPreviewUrl(item.matchedFile);
 
                     let matchTypeBadge = '';
                     if (item.matchType === 'path_exact') matchTypeBadge = `<span class="text-[9px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.2 rounded font-mono">Khớp đường dẫn</span>`;
@@ -4141,13 +4213,13 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
                     if (isVideo) {
                         previewHtml = `
-                            <button type="button" onclick="openMediaLightbox('video', '${objUrl}', '${escapeHtml(item.matchedFile.name)}')" class="p-1.5 rounded-lg bg-rose-500/20 text-rose-300 hover:bg-rose-500/40 border border-rose-500/40 text-[10px] font-bold flex items-center justify-center gap-1 mx-auto transition">
+                            <button type="button" onclick="openLocalMediaLightbox('video', stagedMatchedLibraryPosts[${idx}]?.matchedFile)" class="p-1.5 rounded-lg bg-rose-500/20 text-rose-300 hover:bg-rose-500/40 border border-rose-500/40 text-[10px] font-bold flex items-center justify-center gap-1 mx-auto transition">
                                 <i class="fa-solid fa-circle-play"></i> Xem Video
                             </button>
                         `;
                     } else {
                         previewHtml = `
-                            <img src="${objUrl}" onclick="openMediaLightbox('photo', '${objUrl}', '${escapeHtml(item.matchedFile.name)}')" class="w-9 h-9 object-cover rounded-lg border border-slate-700 mx-auto cursor-pointer hover:scale-110 transition-transform shadow" title="Click để phóng to">
+                            <img src="${objUrl}" loading="lazy" decoding="async" onclick="openLocalMediaLightbox('photo', stagedMatchedLibraryPosts[${idx}]?.matchedFile)" class="w-9 h-9 object-cover rounded-lg border border-slate-700 mx-auto cursor-pointer hover:scale-110 transition-transform shadow" title="Click để phóng to">
                         `;
                     }
                 } else {
@@ -4228,7 +4300,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                         <td class="p-2.5 text-center">${previewHtml}</td>
                     </tr>
                 `;
-            }).join('');
+            }).join(''));
         }
 
         function updateFilterCounters(total, missing, matched, fuzzy, text) {
@@ -4415,6 +4487,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         function closeUnassignedPickerModal() {
             document.getElementById('unassigned-picker-modal').classList.add('hidden');
             currentTargetRowForPicker = null;
+            releaseMediaPreviewUrls(document.getElementById('unassigned-picker-grid'));
         }
 
         function renderUnassignedPickerList() {
@@ -4431,13 +4504,14 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
             if (!filtered.length) {
                 grid.innerHTML = `<div class="col-span-3 p-8 text-center text-slate-500 text-xs">Không tìm thấy tệp nào phù hợp trong số các tệp đã nạp từ ổ đĩa.</div>`;
+                releaseMediaPreviewUrls(grid);
                 return;
             }
 
-            grid.innerHTML = filtered.map(f => {
-                const fileIndex = loadedLocalFilesList.indexOf(f);
+            const fileIndices = new Map(loadedLocalFilesList.map((file, index) => [file, index]));
+            renderMediaPreviewHtml(grid, getPreviewUrl => filtered.map(f => {
+                const fileIndex = fileIndices.get(f);
                 const isVideo = f.type.startsWith('video/');
-                const objUrl = URL.createObjectURL(f);
                 const sizeMb = (f.size / (1024 * 1024)).toFixed(2);
                 const displayPath = getDisplayedLocalDiskPath(f);
 
@@ -4447,14 +4521,14 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                             ${isVideo ? `
                                 <div class="text-rose-400 text-xl"><i class="fa-solid fa-circle-play"></i></div>
                             ` : `
-                                <img src="${objUrl}" class="w-full h-full object-cover">
+                                <img src="${getPreviewUrl(f)}" loading="lazy" decoding="async" class="w-full h-full object-cover">
                             `}
                         </div>
                         <div class="text-[10px] text-slate-200 font-bold font-mono truncate" title="${escapeHtml(displayPath)}">${escapeHtml(displayPath)}</div>
                         <div class="text-[9px] text-slate-500">${sizeMb} MB · Click để gán</div>
                     </div>
                 `;
-            }).join('');
+            }).join(''));
         }
 
         function selectUnassignedFileForRow(fileIndex) {
@@ -4538,6 +4612,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 renderUnassignedDrawer();
             } else {
                 body.classList.add('hidden');
+                releaseMediaPreviewUrls(document.getElementById('unassigned-drawer-grid'));
                 if (icon) icon.innerHTML = '<span>Mở danh sách</span> <i class="fa-solid fa-chevron-down"></i>';
             }
         }
@@ -4550,31 +4625,84 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
             if (countBadge) countBadge.innerText = unassigned.length;
             if (unassignedStat) unassignedStat.innerText = `${unassigned.length} chưa gán`;
-            if (!grid) return;
+            if (!grid || document.getElementById('local-excel-import-modal').classList.contains('hidden')
+                || document.getElementById('unassigned-drawer-body').classList.contains('hidden')) return;
 
             if (!unassigned.length) {
                 grid.innerHTML = `<div class="col-span-full text-center text-slate-500 py-3 text-xs">Toàn bộ tệp đã nạp đều đã được gán vào bài viết.</div>`;
+                releaseMediaPreviewUrls(grid);
                 return;
             }
 
-            grid.innerHTML = unassigned.map(f => {
+            const fileIndices = new Map(loadedLocalFilesList.map((file, index) => [file, index]));
+            renderMediaPreviewHtml(grid, getPreviewUrl => unassigned.map(f => {
                 const isVideo = f.type.startsWith('video/');
-                const objUrl = URL.createObjectURL(f);
+                const fileIndex = fileIndices.get(f);
                 const sizeMb = (f.size / (1024 * 1024)).toFixed(2);
 
                 return `
                     <div class="p-1.5 rounded-lg bg-slate-900 border border-slate-800 flex flex-col justify-between gap-1 shadow-sm">
                         <div class="relative aspect-video rounded overflow-hidden bg-slate-950 flex items-center justify-center">
-                            ${isVideo ? `<i class="fa-solid fa-film text-rose-400 text-sm"></i>` : `<img src="${objUrl}" class="w-full h-full object-cover">`}
+                            ${isVideo ? `<i class="fa-solid fa-film text-rose-400 text-sm"></i>` : `<img src="${getPreviewUrl(f)}" loading="lazy" decoding="async" class="w-full h-full object-cover">`}
                         </div>
                         <div class="text-[10px] font-mono text-slate-200 truncate" title="${escapeHtml(getDisplayedLocalDiskPath(f))}">${escapeHtml(getDisplayedLocalDiskPath(f))}</div>
                         <div class="flex items-center justify-between text-[9px] text-slate-400">
                             <span>${sizeMb}MB</span>
-                            <button type="button" onclick="openMediaLightbox('${isVideo ? 'video' : 'photo'}', '${objUrl}', '${escapeHtml(f.name)}')" class="text-cyan-400 hover:underline">Xem</button>
+                            <button type="button" onclick="openLocalMediaLightbox('${isVideo ? 'video' : 'photo'}', loadedLocalFilesList[${fileIndex}])" class="text-cyan-400 hover:underline">Xem</button>
                         </div>
                     </div>
                 `;
-            }).join('');
+            }).join(''));
+        }
+
+        const mediaPreviewUrls = new WeakMap();
+        let lightboxObjectUrl = '';
+
+        function renderMediaPreviewHtml(container, buildHtml) {
+            const previous = mediaPreviewUrls.get(container);
+            const next = new Map();
+            const getPreviewUrl = file => {
+                if (!next.has(file)) next.set(file, previous?.get(file) || URL.createObjectURL(file));
+                return next.get(file);
+            };
+
+            try {
+                container.innerHTML = buildHtml(getPreviewUrl);
+            } catch (error) {
+                for (const [file, url] of next) {
+                    if (!previous?.has(file)) URL.revokeObjectURL(url);
+                }
+                throw error;
+            }
+            if (previous) {
+                for (const [file, url] of previous) {
+                    if (!next.has(file)) URL.revokeObjectURL(url);
+                }
+            }
+            mediaPreviewUrls.set(container, next);
+        }
+
+        function releaseMediaPreviewUrls(container) {
+            const urls = mediaPreviewUrls.get(container);
+            if (!urls) return;
+            for (const image of container.querySelectorAll('img[src^="blob:"]')) image.removeAttribute('src');
+            for (const url of urls.values()) URL.revokeObjectURL(url);
+            mediaPreviewUrls.delete(container);
+        }
+
+        function unloadPreviewVideo(container) {
+            const video = container.querySelector('video');
+            if (!video) return;
+            video.pause();
+            video.removeAttribute('src');
+            video.load();
+        }
+
+        function openLocalMediaLightbox(type, file, fileName = '') {
+            if (!file) return;
+            const objectUrl = URL.createObjectURL(file);
+            openMediaLightbox(type, objectUrl, fileName || file.name);
+            lightboxObjectUrl = objectUrl;
         }
 
         function openMediaLightbox(type, mediaUrl, fileName = '') {
@@ -4585,18 +4713,24 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             title.innerText = fileName || 'Xem trước Media';
             info.innerText = `Loại tệp: ${type.toUpperCase()} · Ổ Đĩa Máy Tính`;
 
+            unloadPreviewVideo(body);
             if (type === 'video') {
                 body.innerHTML = `<video src="${mediaUrl}" controls autoplay class="max-w-full max-h-[65vh] rounded-lg shadow-2xl"></video>`;
             } else {
                 body.innerHTML = `<img src="${mediaUrl}" class="max-w-full max-h-[65vh] object-contain rounded-lg shadow-2xl">`;
             }
 
+            if (lightboxObjectUrl) URL.revokeObjectURL(lightboxObjectUrl);
+            lightboxObjectUrl = '';
             document.getElementById('media-lightbox-modal').classList.remove('hidden');
         }
 
         function closeMediaLightbox() {
             const body = document.getElementById('lightbox-body');
-            if (body) body.innerHTML = '';
+            unloadPreviewVideo(body);
+            body.replaceChildren();
+            if (lightboxObjectUrl) URL.revokeObjectURL(lightboxObjectUrl);
+            lightboxObjectUrl = '';
             document.getElementById('media-lightbox-modal').classList.add('hidden');
         }
 
@@ -4783,6 +4917,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             }
 
             autoSyncCountdown = autoSyncIntervalSeconds;
+            startContinuousAutoSyncTimer();
             updateSyncCycleUI();
         }
 
@@ -4801,6 +4936,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 btn.innerHTML = '<i class="fa-solid fa-play"></i>';
                 showToast('Đã TẠM DỪNG tự động cập nhật!', 'warning');
             }
+            startContinuousAutoSyncTimer();
             updateSyncCycleUI();
         }
 
@@ -4808,24 +4944,19 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             const label = document.getElementById('sync-countdown-label');
             const timerIcon = document.getElementById('sync-timer-icon');
 
-            if (!isAutoSyncEnabled || autoSyncIntervalSeconds === 0) {
-                if (label) label.innerText = 'TẮT';
-                if (timerIcon) timerIcon.className = 'fa-solid fa-clock-slash text-slate-500';
-            } else {
-                if (label) label.innerText = `${autoSyncCountdown}s`;
-                if (timerIcon) timerIcon.className = 'fa-solid fa-clock animate-pulse text-amber-400';
-            }
+            const enabled = isAutoSyncEnabled && autoSyncIntervalSeconds !== 0;
+            const countdown = enabled ? `${autoSyncCountdown}s` : 'TẮT';
+            const iconClass = enabled ? 'fa-solid fa-clock animate-pulse text-amber-400' : 'fa-solid fa-clock-slash text-slate-500';
+            if (label && label.textContent !== countdown) label.textContent = countdown;
+            if (timerIcon && timerIcon.className !== iconClass) timerIcon.className = iconClass;
         }
 
         function startContinuousAutoSyncTimer() {
-            if (autoSyncTimerInstance) clearInterval(autoSyncTimerInstance);
+            clearInterval(autoSyncTimerInstance);
+            autoSyncTimerInstance = null;
+            if (!isAutoSyncEnabled || autoSyncIntervalSeconds === 0) return;
 
             autoSyncTimerInstance = setInterval(() => {
-                if (!isAutoSyncEnabled || autoSyncIntervalSeconds === 0) {
-                    updateSyncCycleUI();
-                    return;
-                }
-
                 autoSyncCountdown--;
                 if (autoSyncCountdown <= 0) {
                     autoSyncCountdown = autoSyncIntervalSeconds;
@@ -4836,12 +4967,18 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         }
 
         async function triggerManualSync() {
+            if (manualPageSyncPending) return;
+            manualPageSyncPending = true;
             const icon = document.getElementById('sync-icon-spin');
             if (icon) icon.classList.add('fa-spin');
-            await fetchAllPages(false);
-            if (icon) icon.classList.remove('fa-spin');
-            autoSyncCountdown = autoSyncIntervalSeconds;
-            updateSyncCycleUI();
+            try {
+                await fetchAllPages(false);
+            } finally {
+                manualPageSyncPending = false;
+                if (icon) icon.classList.remove('fa-spin');
+                autoSyncCountdown = autoSyncIntervalSeconds;
+                updateSyncCycleUI();
+            }
         }
 
         function recordFollowerSnapshot(pageId, count, likesObj = null, persist = true) {
@@ -4908,6 +5045,9 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             populatePublisherPagesList();
             populateFolderDropdownSelects();
             renderPublisherMultiLibrarySelection();
+            if (selectedLocalFiles.length && !document.getElementById('publisher-local-media-list').firstElementChild) {
+                renderLocalMediaPreviews();
+            }
             updatePublisherPreview();
             document.getElementById('publisher-modal').classList.remove('hidden');
         }
@@ -4915,6 +5055,15 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         function closePublisherModal() {
             selectedPublisherSourceLibraryPostId = null;
             document.getElementById('publisher-modal').classList.add('hidden');
+            const localMediaList = document.getElementById('publisher-local-media-list');
+            const mediaBox = document.getElementById('fb-preview-media-box');
+            unloadPreviewVideo(localMediaList);
+            unloadPreviewVideo(mediaBox);
+            localMediaList.replaceChildren();
+            mediaBox.replaceChildren();
+            releaseMediaPreviewUrls(localMediaList);
+            releaseMediaPreviewUrls(mediaBox);
+            publisherPreviewMedia = null;
         }
 
         function populatePublisherPagesList(selectedBatchKeys = null, selectedPageIds = null) {
@@ -5474,17 +5623,25 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         }
 
         function startSchedulerCron() {
-            setInterval(() => {
+            if (schedulerCronTimer !== null) return;
+            schedulerCronTimer = setInterval(() => {
                 if (!scheduledQueue.length) return;
-                if (isCronRunning) {
-                    processScheduledQueueCron();
-                } else {
-                    checkNativeScheduledPostPublications();
-                }
+                const check = isCronRunning ? processScheduledQueueCron() : checkNativeScheduledPostPublications();
+                check.catch(error => console.error('Không thể xử lý hàng đợi hẹn giờ:', error));
             }, 5000);
         }
 
         async function checkNativeScheduledPostPublications(now = Date.now()) {
+            if (isCheckingNativePublications) return;
+            isCheckingNativePublications = true;
+            try {
+                await updateNativeScheduledPostPublications(now);
+            } finally {
+                isCheckingNativePublications = false;
+            }
+        }
+
+        async function updateNativeScheduledPostPublications(now) {
             const dueItems = scheduledQueue.filter(item =>
                 item.status === 'fb_native' &&
                 item.fbPostId &&
@@ -5502,8 +5659,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     const statusUrl = 'https://graph.facebook.com/v24.0/' +
                         encodeURIComponent(item.fbPostId) +
                         '?fields=is_published&access_token=' + encodeURIComponent(pageObj.token);
-                    const response = await fetch(statusUrl);
-                    const data = await response.json();
+                    const { response, data } = await fetchGraphJson(statusUrl);
                     if (!response.ok || data.error) {
                         throw new Error(data.error?.message || 'Không thể kiểm tra trạng thái bài hẹn Facebook.');
                     }
@@ -5522,6 +5678,17 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         }
 
         async function processScheduledQueueCron() {
+            // Một lần quét có thể kéo dài hơn chu kỳ 5 giây khi Graph API đang xử lý bài.
+            if (isProcessingScheduledQueue) return;
+            isProcessingScheduledQueue = true;
+            try {
+                await publishDueScheduledQueueItems();
+            } finally {
+                isProcessingScheduledQueue = false;
+            }
+        }
+
+        async function publishDueScheduledQueueItems() {
             const now = Date.now();
             const dueItems = scheduledQueue.filter(item => item.status === 'pending' && item.scheduledTime <= now);
 
@@ -5578,7 +5745,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             }
 
             await checkNativeScheduledPostPublications(now);
-            saveScheduledQueueToStorage();
+            if (dueItems.length) saveScheduledQueueToStorage();
         }
 
         let progressEngineState = {
@@ -5780,8 +5947,10 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
                 item.folderId = publishedFolderId;
                 savePostLibraryToStorage();
-                renderLibraryFolderTabs();
-                renderPostLibraryTable();
+                if (!document.getElementById('post-library-modal').classList.contains('hidden')) {
+                    renderLibraryFolderTabs();
+                    renderPostLibraryTable();
+                }
                 return true;
             } catch (error) {
                 console.error('Không thể chuyển bài viết vào thư mục BÀI ĐÃ ĐĂNG:', error);
@@ -6353,12 +6522,10 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
         function renderReviewModalTable() {
             const tbody = document.getElementById('review-table-body');
-            let total = preExecutionStagingQueue.length;
+            const total = preExecutionStagingQueue.length;
             let validCount = 0;
             let invalidCount = 0;
-            const pageSet = new Set();
-
-            tbody.innerHTML = '';
+            const queueByPage = new Map();
 
             if (total === 0) {
                 tbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-slate-500">Chưa có bài viết nào được đưa vào hàng đợi lên lịch.</td></tr>`;
@@ -6369,11 +6536,11 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 return;
             }
 
-            preExecutionStagingQueue.forEach((item, idx) => {
-                pageSet.add(item.pageId);
-
-                const tempQueueForCollision = preExecutionStagingQueue.slice(0, idx);
-                const compliance = validateFbPolicyCompliance(item.scheduledTime, item.pageId, tempQueueForCollision);
+            const rows = preExecutionStagingQueue.map((item, idx) => {
+                if (!queueByPage.has(item.pageId)) queueByPage.set(item.pageId, []);
+                const pageQueue = queueByPage.get(item.pageId);
+                const compliance = validateFbPolicyCompliance(item.scheduledTime, item.pageId, pageQueue);
+                pageQueue.push(item);
 
                 item.isValid = compliance.valid;
                 if (compliance.valid) validCount++; else invalidCount++;
@@ -6389,7 +6556,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
                 const parsedContentPreview = parseSpintax(item.content);
 
-                tbody.innerHTML += `
+                return `
                     <tr class="hover:bg-slate-900/90 transition ${!compliance.valid ? 'bg-red-950/20' : ''}">
                         <td class="p-3 text-center font-bold text-slate-400">${idx + 1}</td>
                         <td class="p-3">
@@ -6414,10 +6581,11 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 `;
             });
 
+            tbody.innerHTML = rows.join('');
             document.getElementById('rev-stat-total').innerText = total;
             document.getElementById('rev-stat-valid').innerText = validCount;
             document.getElementById('rev-stat-invalid').innerText = invalidCount;
-            document.getElementById('rev-stat-pages').innerText = pageSet.size;
+            document.getElementById('rev-stat-pages').innerText = queueByPage.size;
 
             const btnExecute = document.getElementById('btn-run-execute-bulk');
             if (invalidCount > 0) {
@@ -6790,10 +6958,16 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 const startOfToday = new Date().setHours(0,0,0,0);
                 const startOfWeek = now - (7 * 86400 * 1000);
                 const startOfMonth = now - (30 * 86400 * 1000);
+                const visitedUrls = new Set();
+                let repeatedPage = false;
 
                 while (fetchUrl && countFetched < maxLimit) {
-                    const resp = await fetch(fetchUrl);
-                    const data = await resp.json();
+                    if (visitedUrls.has(fetchUrl)) {
+                        repeatedPage = true;
+                        break;
+                    }
+                    visitedUrls.add(fetchUrl);
+                    const { data } = await fetchGraphJson(fetchUrl);
 
                     if (data.error) throw new Error(data.error.message || 'Lỗi gọi Graph API Facebook');
                     if (!data.data || !Array.isArray(data.data) || data.data.length === 0) break;
@@ -6856,14 +7030,20 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     fetchUrl = (data.paging && data.paging.next && countFetched < maxLimit) ? data.paging.next : null;
                 }
 
-                pageObj.postLikesToday = sumLikesToday;
-                pageObj.postLikesWeek = sumLikesWeek;
-                pageObj.postLikesMonth = sumLikesMonth;
-                savePagesToStorage();
-                renderPages();
+                if (!repeatedPage) {
+                    pageObj.postLikesToday = sumLikesToday;
+                    pageObj.postLikesWeek = sumLikesWeek;
+                    pageObj.postLikesMonth = sumLikesMonth;
+                    savePagesToStorage();
+                    renderPages();
+                }
 
                 renderFetchedPostsTable();
-                showToast(`Đã cào thành công ${fetchedPostsResult.length} bài viết & tổng hợp lượt thích!`, 'success');
+                if (repeatedPage) {
+                    showToast(`Đã tải ${fetchedPostsResult.length} bài viết. Facebook trả lại liên kết phân trang bị lặp, nên lượt thích tổng hợp chưa được cập nhật.`, 'warning');
+                } else {
+                    showToast(`Đã cào thành công ${fetchedPostsResult.length} bài viết & tổng hợp lượt thích!`, 'success');
+                }
 
             } catch (err) {
                 console.error('Fetch posts error:', err);
@@ -7256,13 +7436,9 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             const container = document.getElementById('publisher-local-media-list');
             if (!container) return;
 
-            if (!selectedLocalFiles.length) {
-                container.innerHTML = '';
-                return;
-            }
-
-            container.innerHTML = selectedLocalFiles.map((file, idx) => {
-                const objectUrl = URL.createObjectURL(file);
+            unloadPreviewVideo(container);
+            renderMediaPreviewHtml(container, getPreviewUrl => selectedLocalFiles.map((file, idx) => {
+                const objectUrl = getPreviewUrl(file);
                 const isVideo = file.type.startsWith('video/');
                 const fileSizeMb = (file.size / (1024 * 1024)).toFixed(2);
 
@@ -7287,7 +7463,45 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                         </div>
                     </div>
                 `;
-            }).join('');
+            }).join(''));
+        }
+
+        let publisherPreviewMedia = null;
+
+        function renderPublisherPreviewMedia(mediaBox) {
+            const isVideo = publisherType === 'video';
+            const fileList = mediaSourceMode === 'file'
+                ? selectedLocalFiles.slice(0, isVideo ? 1 : 4)
+                : [];
+            const remoteUrl = mediaSourceMode === 'url'
+                ? document.getElementById('publisher-media-url').value.trim()
+                : '';
+            const previous = publisherPreviewMedia;
+            if (previous && previous.isVideo === isVideo && previous.remoteUrl === remoteUrl
+                && previous.fileList.length === fileList.length
+                && fileList.every((file, index) => file === previous.fileList[index])) return;
+
+            unloadPreviewVideo(mediaBox);
+            renderMediaPreviewHtml(mediaBox, getPreviewUrl => {
+                if (isVideo && (fileList.length || remoteUrl)) {
+                    const source = fileList.length ? getPreviewUrl(fileList[0]) : remoteUrl;
+                    return `<video src="${source}" controls class="w-full max-h-60 object-cover"></video>`;
+                }
+                if (fileList.length > 1) {
+                    return '<div class="grid grid-cols-2 gap-1 p-1">' +
+                        fileList.map(file => `<img src="${getPreviewUrl(file)}" class="w-full h-28 object-cover rounded-lg">`).join('') +
+                        '</div>';
+                }
+                if (fileList.length) {
+                    return `<img src="${getPreviewUrl(fileList[0])}" class="w-full max-h-60 object-cover">`;
+                }
+                if (remoteUrl) {
+                    return `<img src="${remoteUrl}" class="w-full max-h-60 object-cover" onerror="this.src='https://placehold.co/600x400/1e293b/f8fafc?text=Media+Preview+Error'">`;
+                }
+                return '';
+            });
+            mediaBox.classList.toggle('hidden', !fileList.length && !remoteUrl);
+            publisherPreviewMedia = { isVideo, remoteUrl, fileList };
         }
 
         function updatePublisherPreview() {
@@ -7328,35 +7542,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 feedSim.classList.remove('hidden');
                 reelSim.classList.add('hidden');
 
-                if (mediaBox) {
-                    if (mediaSourceMode === 'file' && selectedLocalFiles.length > 0) {
-                        mediaBox.classList.remove('hidden');
-                        if (publisherType === 'video') {
-                            const vUrl = URL.createObjectURL(selectedLocalFiles[0]);
-                            mediaBox.innerHTML = `<video src="${vUrl}" controls class="w-full max-h-60 object-cover"></video>`;
-                        } else {
-                            if (selectedLocalFiles.length === 1) {
-                                const iUrl = URL.createObjectURL(selectedLocalFiles[0]);
-                                mediaBox.innerHTML = `<img src="${iUrl}" class="w-full max-h-60 object-cover">`;
-                            } else {
-                                mediaBox.innerHTML = `<div class="grid grid-cols-2 gap-1 p-1">` + 
-                                    selectedLocalFiles.slice(0, 4).map(f => `<img src="${URL.createObjectURL(f)}" class="w-full h-28 object-cover rounded-lg">`).join('') +
-                                    `</div>`;
-                            }
-                        }
-                    } else if (mediaSourceMode === 'url' && document.getElementById('publisher-media-url').value.trim()) {
-                        const mUrl = document.getElementById('publisher-media-url').value.trim();
-                        mediaBox.classList.remove('hidden');
-                        if (publisherType === 'video') {
-                            mediaBox.innerHTML = `<video src="${mUrl}" controls class="w-full max-h-60 object-cover"></video>`;
-                        } else {
-                            mediaBox.innerHTML = `<img src="${mUrl}" class="w-full max-h-60 object-cover" onerror="this.src='https://placehold.co/600x400/1e293b/f8fafc?text=Media+Preview+Error'">`;
-                        }
-                    } else {
-                        mediaBox.classList.add('hidden');
-                        mediaBox.innerHTML = '';
-                    }
-                }
+                if (mediaBox) renderPublisherPreviewMedia(mediaBox);
             }
         }
 
@@ -7440,6 +7626,30 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             return estimatedMinutes > 0 ? Math.max(fallbackMs, Math.ceil(estimatedMinutes * 60 * 1000)) : fallbackMs;
         }
 
+        async function fetchGraphJson(url, options = {}, timeoutMs = 45000) {
+            const method = String(options.method ?? (url instanceof Request ? url.method : 'GET')).toUpperCase();
+            if (method !== 'GET' && method !== 'HEAD') {
+                // Lệnh ghi có thể đã được Facebook thực thi dù kết nối phản hồi chậm.
+                const response = await fetch(url, options);
+                return { response, data: await response.json() };
+            }
+
+            const callerSignal = options.signal ?? (url instanceof Request ? url.signal : null);
+            const controller = new AbortController();
+            const abortFromCaller = () => controller.abort(callerSignal.reason);
+            if (callerSignal?.aborted) abortFromCaller();
+            else callerSignal?.addEventListener('abort', abortFromCaller, { once: true });
+            const timeout = setTimeout(() => controller.abort(new DOMException('Facebook phản hồi quá thời gian chờ.', 'TimeoutError')), timeoutMs);
+            try {
+                const response = await fetch(url, { ...options, signal: controller.signal });
+                // Hạn chờ bao gồm cả tải nội dung phản hồi sau khi nhận tiêu đề HTTP.
+                return { response, data: method === 'HEAD' ? undefined : await response.json() };
+            } finally {
+                clearTimeout(timeout);
+                callerSignal?.removeEventListener('abort', abortFromCaller);
+            }
+        }
+
         async function fetchGraphApiWithRetry(url, options = {}, config = {}) {
             const maxRetries = config.maxRetries ?? 3;
             const baseDelayMs = config.baseDelayMs ?? 2000;
@@ -7451,8 +7661,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 let data;
                 let response = null;
                 try {
-                    response = await fetch(url, options);
-                    data = await response.json();
+                    ({ response, data } = await fetchGraphJson(url, options));
                 } catch (networkErr) {
                     lastClassified = { kind: 'network', retriable: true, isRealTokenError: false, label: '🌐 Lỗi kết nối mạng', message: 'Mất kết nối tạm thời tới Facebook — hệ thống sẽ tự thử lại.', rawMessage: networkErr.message };
                     if (attempt < maxRetries) {
@@ -7466,7 +7675,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     throw e;
                 }
 
-                if (!data.error) return data;
+                if (data === undefined || !data.error) return data;
 
                 const classified = classifyFacebookApiError(data.error);
                 lastClassified = classified;
@@ -8299,9 +8508,34 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
         async function fetchAllPages(silent = false) {
             if (!pagesList.length) return;
-
             if (!silent) showToast('Đang tiến hành đồng bộ dữ liệu tất cả Fanpage...', 'info');
 
+            // Nhịp tự động, thao tác thủ công và nhập trang dùng chung lượt đồng bộ đang chạy.
+            if (!pageSyncInFlight) {
+                pageSyncInFlight = syncPageMetrics()
+                    .then(result => {
+                        if (silent && result.realTokenErrors > 0) {
+                            showToast(`⚠️ Phát hiện ${result.realTokenErrors} Fanpage có Token thật sự bị lỗi/hết hạn.`, 'warning');
+                        }
+                        return result;
+                    })
+                    .catch(error => {
+                        console.error('Không thể lưu hoặc hiển thị dữ liệu đồng bộ Fanpage:', error);
+                        showToast('Không thể hoàn tất đồng bộ Fanpage: ' + error.message, 'error');
+                        return null;
+                    })
+                    .finally(() => { pageSyncInFlight = null; });
+            }
+            const result = await pageSyncInFlight;
+            if (silent || !result) return;
+            if (result.transientSkips > 0) {
+                showToast(`Đã đồng bộ xong! (${result.transientSkips} Fanpage tạm thời chưa đồng bộ được do giới hạn tần suất, KHÔNG phải lỗi Token — sẽ tự thử lại ở chu kỳ sau)`, 'warning');
+            } else {
+                showToast('Đã đồng bộ xong toàn bộ Fanpage!', 'success');
+            }
+        }
+
+        async function syncPageMetrics() {
             // V14.6 — SỬA LỖI GỐC "thường xuyên bị lỗi Token":
             // Trước đây hàm này bắn API liên tiếp KHÔNG có độ trễ cho mọi Fanpage, và gán
             // page.error = true (hiển thị badge đỏ "Lỗi Token") cho MỌI loại lỗi trả về —
@@ -8319,7 +8553,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             let followerHistoryChanged = false;
             let followerHistoryPending = 0;
 
-            for (let page of pagesList) {
+            async function updatePage(page) {
                 try {
                     const data = await fetchGraphApiWithRetry(
                         `https://graph.facebook.com/v24.0/${page.pageId}?fields=name,followers_count,fan_count&access_token=${encodeURIComponent(page.token)}`,
@@ -8368,19 +8602,21 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 await new Promise(res => setTimeout(res, 300));
             }
 
+            const processedPages = new Set();
+            // Nếu người dùng thêm trang sau khi danh sách đã được thay thế, lấy nốt trang mới.
+            do {
+                for (const page of pagesList) {
+                    if (processedPages.has(page)) continue;
+                    processedPages.add(page);
+                    await updatePage(page);
+                }
+            } while (pagesList.some(page => !processedPages.has(page)));
+
             if (followerHistoryChanged) saveFollowerHistoryToStorage();
             savePagesToStorage();
             renderPages();
 
-            if (!silent) {
-                if (transientSkips > 0) {
-                    showToast(`Đã đồng bộ xong! (${transientSkips} Fanpage tạm thời chưa đồng bộ được do giới hạn tần suất, KHÔNG phải lỗi Token — sẽ tự thử lại ở chu kỳ sau)`, 'warning');
-                } else {
-                    showToast('Đã đồng bộ xong toàn bộ Fanpage!', 'success');
-                }
-            } else if (realTokenErrors > 0) {
-                showToast(`⚠️ Phát hiện ${realTokenErrors} Fanpage có Token thật sự bị lỗi/hết hạn.`, 'warning');
-            }
+            return { realTokenErrors, transientSkips };
         }
 
         function openAddModal() { document.getElementById('add-modal').classList.remove('hidden'); }
@@ -8989,8 +9225,7 @@ Hãy trả về định dạng JSON thuần túy theo mảng các chuỗi bài v
             if (item.localFileId) {
                 const blob = await getMediaBlobFromIDB(item.localFileId, item.remoteMediaPath, item.localFileName, item.localFileMimeType);
                 if (blob) {
-                    const objUrl = URL.createObjectURL(blob);
-                    openMediaLightbox(item.mediaType || 'photo', objUrl, item.localFileName || 'File Ổ Đĩa');
+                    openLocalMediaLightbox(item.mediaType || 'photo', blob, item.localFileName || 'File Ổ Đĩa');
                 } else {
                     showToast('Không tìm thấy file media cục bộ hoặc trên GitHub. Nếu file được nhập ở máy khác, hãy bật tải media lên GitHub khi nhập.', 'warning');
                 }
