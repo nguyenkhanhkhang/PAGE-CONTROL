@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Fanpage Control Center · V14.6 Path-Based Media Match & Matrix Publisher</title>
+    <title>Fanpage Control Center · V14.5 Pro Smart Disk Auto-Match & Matrix Publisher</title>
     <!-- Tailwind CSS CDN -->
     <!--
   ===== GITHUB SYNC – ĐỒNG BỘ MỖI KHI CÓ THAY ĐỔI (localStorage) =====
@@ -44,59 +44,23 @@
 
     let cfg = Object.assign({ owner: PRESET.owner, repo: PRESET.repo, branch: PRESET.branch || 'main', path: PRESET.path || defaultPath(), token: '', include: '', exclude: '' }, loadJSON(CFG_KEY, {}));
     let meta = Object.assign({ sha: null, letag: null, base: null, dirty: false, localChangedAt: 0 }, loadJSON(META_KEY, {}));
-    // V14.6 storage fix: sync state and recovery snapshots live in IndexedDB.
-    let syncDB, storageReady = false, storageFault = null, writes = Promise.resolve();
-    function openSyncDB() {
-        return new Promise((resolve, reject) => {
-            const req = indexedDB.open('FCC_GitHubSync_v1', 1);
-            req.onupgradeneeded = () => req.result.createObjectStore('state');
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => reject(req.error);
-            req.onblocked = () => reject(new Error('IndexedDB đang bị khóa bởi tab khác.'));
-        });
-    }
-    function dbOp(key, value, mode = 'get') {
-        return new Promise((resolve, reject) => {
-            const tx = syncDB.transaction('state', mode === 'get' ? 'readonly' : 'readwrite');
-            const store = tx.objectStore('state');
-            const req = mode === 'get' ? store.get(key) : mode === 'delete' ? store.delete(key) : store.put(value, key);
-            tx.oncomplete = () => resolve(req.result);
-            tx.onabort = tx.onerror = () => reject(tx.error || req.error || new Error('IndexedDB không lưu được dữ liệu.'));
-        });
-    }
-    function persist(key, value, mode = 'put') {
-        const copy = mode === 'put' ? JSON.parse(JSON.stringify(value)) : undefined;
-        const job = writes.then(() => dbOp(key, copy, mode));
-        writes = job.catch(e => { storageFault = e; setStatus('err', 'Không lưu được trạng thái đồng bộ: ' + e.message); });
-        return job;
-    }
-    const saveCfg = () => persist(CFG_KEY, cfg);
-    const saveMeta = () => persist(META_KEY, meta);
-    const configured = () => !!(storageReady && cfg.owner && cfg.repo && cfg.token);
-    async function initStorage() {
-        syncDB = await openSyncDB();
-        for (const key of [CFG_KEY, META_KEY, BACKUP_KEY]) {
-            let value = await dbOp(key);
-            if (value === undefined) {
-                value = loadJSON(key, null);
-                if (value !== null) await dbOp(key, value, 'put');
-            }
-            if (value !== undefined && value !== null) {
-                if (key === CFG_KEY) cfg = Object.assign(cfg, value);
-                if (key === META_KEY) meta = Object.assign(meta, value);
-                LS.removeItem(key); // only after committed migration
-            }
-        }
-        const p = new URLSearchParams(location.hash.replace(/^#/, ''));
-        if (p.get('ghs')) {
+    const saveCfg = () => LS.setItem(CFG_KEY, JSON.stringify(cfg));
+    const saveMeta = () => LS.setItem(META_KEY, JSON.stringify(meta));
+    const configured = () => !!(cfg.owner && cfg.repo && cfg.token);
+
+    // Thiết lập nhanh từ địa chỉ: #ghs=TOKEN&owner=...&repo=...&branch=...
+    (function importFromHash() {
+        try {
+            const p = new URLSearchParams(location.hash.replace(/^#/, ''));
+            if (!p.get('ghs')) return;
             cfg.token = p.get('ghs');
-            for (const k of ['owner', 'repo', 'branch']) if (p.get(k)) cfg[k] = p.get(k);
-            await saveCfg();
+            if (p.get('owner')) cfg.owner = p.get('owner');
+            if (p.get('repo')) cfg.repo = p.get('repo');
+            if (p.get('branch')) cfg.branch = p.get('branch');
+            saveCfg();
             history.replaceState(null, '', location.pathname + location.search);
-        }
-        pats = compile(cfg);
-        storageReady = true;
-    }
+        } catch (e) { /* bỏ qua */ }
+    })();
 
     let syncing = false, again = false, muted = false, changeSeq = 0, lastCheckAt = 0, lastSig = '';
     let syncBatchDepth = 0, syncBatchChanged = false;
@@ -197,7 +161,7 @@
         err:   ['err',   'Lỗi đồng bộ',   'Đồng bộ lỗi.']
     };
     function setStatus(state, msg) {
-        if (!configured() && state !== 'err') state = 'off';
+        if (!configured()) state = 'off';
         cur = { state: state, msg: msg || ST[state][2] };
         renderStatus();
     }
@@ -228,7 +192,7 @@
         const ent = Array.isArray(arr) ? arr.find(x => x.name === namePart() && x.type === 'file') : null;
         const sha = ent ? ent.sha : null;
         const unchanged = !!(sha && sha === meta.sha);
-        if (unchanged && etag && etag !== meta.letag) { meta.letag = etag; await saveMeta(); }
+        if (unchanged && etag && etag !== meta.letag) { meta.letag = etag; saveMeta(); }
         return { sha: sha, unchanged: unchanged };
     }
     // Tải nội dung file dạng văn bản thô (không qua base64 nên nhanh hơn nhiều)
@@ -243,7 +207,6 @@
     // ---------- Kho media dùng chung cho file tải lên từ máy tính ----------
     const MEDIA_ROOT = 'fcc-media/page-control/';
     const MEDIA_MAX_BYTES = 50 * 1024 * 1024;
-    const MEDIA_DOWNLOAD_TIMEOUT_MS = 120000;
     let lastMediaRequestAt = 0;
     const mediaApiUrl = path => repoUrl() + '/contents/' + enc(path);
     function isSafeMediaPath(path) {
@@ -285,14 +248,38 @@
         }
         return btoa(binary);
     }
-    async function fetchMediaWithTimeout(url, options = {}, timeoutMs = 20000) {
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 20000, responseReader = null, timeoutMessage = '') {
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), timeoutMs);
+        const upstreamSignal = options.signal;
+        let didTimeout = false;
+        const abortFromUpstream = () => controller.abort(upstreamSignal && upstreamSignal.reason);
+        if (upstreamSignal) {
+            if (upstreamSignal.aborted) abortFromUpstream();
+            else upstreamSignal.addEventListener('abort', abortFromUpstream, { once: true });
+        }
+        const timeout = setTimeout(() => {
+            didTimeout = true;
+            controller.abort();
+        }, Math.max(1, timeoutMs));
         try {
-            return await fetch(url, Object.assign({}, options, { signal: controller.signal }));
+            const response = await fetch(url, Object.assign({}, options, { signal: controller.signal }));
+            return responseReader ? await responseReader(response) : response;
+        } catch (error) {
+            if (didTimeout) {
+                const timeoutError = new Error(timeoutMessage || `Yêu cầu không phản hồi trong ${Math.ceil(timeoutMs / 1000)} giây.`);
+                timeoutError.name = 'TimeoutError';
+                timeoutError.isTimeout = true;
+                throw timeoutError;
+            }
+            throw error;
         } finally {
             clearTimeout(timeout);
+            if (upstreamSignal) upstreamSignal.removeEventListener('abort', abortFromUpstream);
         }
+    }
+    async function fetchMediaWithTimeout(url, options = {}, timeoutMs = 20000) {
+        return fetchWithTimeout(url, options, timeoutMs, null,
+            `GitHub không phản hồi trong ${Math.ceil(timeoutMs / 1000)} giây.`);
     }
 
     function sendMediaUploadRequest(url, requestBody, onProgress) {
@@ -425,26 +412,14 @@
     async function downloadMedia(path) {
         if (!configured()) throw new Error('Hãy kết nối GitHub Sync để tải media từ kho dùng chung.');
         if (!isSafeMediaPath(path)) throw new Error('Đường dẫn media trên GitHub không hợp lệ.');
-        const controller = new AbortController();
-        let timeout = null;
-        try {
-            timeout = setTimeout(() => controller.abort(), MEDIA_DOWNLOAD_TIMEOUT_MS);
-            const r = await fetch(mediaApiUrl(path) + '?ref=' + encodeURIComponent(cfg.branch), {
-                headers: hdr({ Accept: 'application/vnd.github.raw+json' }), cache: 'no-store', signal: controller.signal
-            });
-            if (r.status === 404) throw new Error('Không tìm thấy file media trên GitHub. Hãy kiểm tra kết nối hoặc đồng bộ lại Kho.');
-            if (!r.ok) throw mkErr(r.status);
-            return await r.blob();
-        } catch (error) {
-            if (controller.signal.aborted) {
-                const timeoutError = new Error('Tải file media từ GitHub quá 120 giây; tác vụ này được bỏ qua để hàng đợi tiếp tục.');
-                timeoutError.isTimeout = true;
-                throw timeoutError;
-            }
-            throw error;
-        } finally {
-            if (timeout) clearTimeout(timeout);
-        }
+        const timeoutMs = 120000;
+        return fetchWithTimeout(mediaApiUrl(path) + '?ref=' + encodeURIComponent(cfg.branch), {
+            headers: hdr({ Accept: 'application/vnd.github.raw+json' }), cache: 'no-store'
+        }, timeoutMs, async response => {
+            if (response.status === 404) throw new Error('Không tìm thấy file media trên GitHub. Hãy kiểm tra kết nối hoặc đồng bộ lại Kho.');
+            if (!response.ok) throw mkErr(response.status);
+            return response.blob();
+        }, 'Đã hết thời gian chờ tải media từ GitHub (120 giây).');
     }
     async function listMediaFiles() {
         if (!configured()) throw new Error('Hãy kết nối GitHub Sync để quét media trên GitHub.');
@@ -505,29 +480,41 @@
     }
 
     function setLocal(out) {
-        const previous = snapshot();
-        const changed = Object.keys(previous).filter(k => !(k in out) || previous[k] !== out[k]);
-        const incoming = Object.keys(out).filter(k => previous[k] !== out[k]);
+        const writeSnapshot = () => silently(() => {
+            // Free keys removed by the incoming snapshot before writing replacements. This matters
+            // on phones, where writing first and deleting stale values afterward can exceed quota.
+            scopedKeys().forEach(k => { if (!(k in out)) LS.removeItem(k); });
+            Object.keys(out).forEach(k => { if (LS.getItem(k) !== out[k]) LS.setItem(k, out[k]); });
+        });
         try {
-            silently(() => {
-                changed.forEach(k => LS.removeItem(k));
-                incoming.forEach(k => LS.setItem(k, out[k]));
-            });
+            writeSnapshot();
         } catch (error) {
+            const quotaExceeded = error && (
+                error.name === 'QuotaExceededError' || error.code === 22 || error.code === 1014 ||
+                /quota|storage.*full/i.test(error.message || '')
+            );
+            if (!quotaExceeded) throw error;
+
+            // The GitHub copy is the recovery source; release the duplicate local restore snapshot,
+            // then retry the same incoming state once.
+            try { silently(() => LS.removeItem(BACKUP_KEY)); } catch (cleanupError) { /* best effort */ }
             try {
-                silently(() => {
-                    incoming.forEach(k => LS.removeItem(k));
-                    changed.forEach(k => LS.setItem(k, previous[k]));
-                });
-            } catch (rollbackError) {
-                throw new Error('Không thể hoàn tác đầy đủ. Bản sao trước khi ghi vẫn nằm trong IndexedDB; hãy khôi phục bản sao lưu.');
+                writeSnapshot();
+            } catch (retryError) {
+                const storageError = new Error('Dung lượng trình duyệt trên thiết bị đã đầy. Đã thử bỏ bản sao lưu cục bộ nhưng vẫn không đủ chỗ để nhận dữ liệu GitHub. Hãy giải phóng dung lượng của Kho trên thiết bị rồi đồng bộ lại.');
+                storageError.name = 'QuotaExceededError';
+                throw storageError;
             }
-            throw new Error('Không đủ dung lượng để nhận dữ liệu GitHub hoặc không thể ghi bộ nhớ. Đã hoàn tác; bản sao lưu vẫn được giữ.');
         }
     }
-
-    async function backupLocal(data) {
-        await persist(BACKUP_KEY, { at: Date.now(), data: data });
+    function backupLocal(data) {
+        try {
+            const serialized = JSON.stringify({ at: Date.now(), data: data });
+            // Large full snapshots duplicate the entire app state and frequently fill mobile storage.
+            // GitHub keeps the authoritative copy, so retain only small local restore points.
+            if (serialized.length > 262144) { silently(() => LS.removeItem(BACKUP_KEY)); return; }
+            silently(() => LS.setItem(BACKUP_KEY, serialized));
+        } catch (e) { /* hết dung lượng thì bỏ qua */ }
     }
 
     // Một vòng đồng bộ 2 chiều. Trả về { reload } nếu dữ liệu máy này vừa được cập nhật từ GitHub.
@@ -562,7 +549,7 @@
         }
 
         let reload = false;
-        if (m.changedLocal) { await backupLocal(localData); setLocal(m.out); reload = true; }
+        if (m.changedLocal) { backupLocal(localData); setLocal(m.out); reload = true; }
 
         let newSha = head.sha;
         if (m.needPush) {
@@ -584,7 +571,7 @@
         meta.sha = newSha; meta.base = nb;
         if (JSON.stringify(extra).length < 200000) meta.extra = extra; else delete meta.extra;
         meta.dirty = (changeSeq !== seq0);                                // có thay đổi mới trong lúc đồng bộ -> chạy thêm vòng nữa
-        await saveMeta();
+        saveMeta();
         lastSig = m.changedLocal ? sig() : sig0;
         lastCheckAt = Date.now();
         if (meta.dirty) again = true;
@@ -630,9 +617,9 @@
         changeSeq++;
         const was = meta.dirty;
         meta.dirty = true; meta.localChangedAt = Date.now();
-        if (!was) saveMeta().catch(() => {});
+        if (!was) saveMeta();
         clearTimeout(pushTimer);
-        pushTimer = setTimeout(() => { saveMeta().catch(() => {}); whenIdle(autoSync, 1500); }, PRESET.delayMs >= 0 ? PRESET.delayMs : 1000);
+        pushTimer = setTimeout(() => { saveMeta(); whenIdle(autoSync, 1500); }, PRESET.delayMs >= 0 ? PRESET.delayMs : 1000);
         if (!syncing && cur.state !== 'dirty') setStatus('dirty');
     }
 
@@ -700,7 +687,7 @@
                 else noteChange();
             }
             clearTimeout(pushTimer);
-            if (meta.dirty) { saveMeta().catch(() => {}); autoSync(); }
+            if (meta.dirty) { saveMeta(); autoSync(); }
             return;
         }
         if (!PRESET.pullOnOpen) return;                                   // chế độ "chỉ khi có thay đổi": quay lại tab không gọi GitHub
@@ -764,7 +751,7 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
     <button class="b d" id="off" type="button">Ngắt kết nối máy này</button>
   </div>
   <pre class="keys" id="keys" style="display:none"></pre>
-  <p class="note">Sau khi kết nối, app tự đồng bộ dữ liệu Kho mỗi khi bạn thao tác và khi mở app. File tải lên từ máy được lưu riêng trong thư mục fcc-media/page-control của repo, còn nội dung bài và thông tin file được đồng bộ qua localStorage. Nếu giới hạn key đồng bộ, hãy gồm fb_post_library_v12. Dùng repo private và cùng cấu hình GitHub Sync trên mọi máy. Metadata và bản sao lưu được lưu trong IndexedDB. File tối đa 50 MiB; tệp lớn hơn nên dùng dịch vụ lưu trữ media riêng. GitHub lưu lịch sử các phiên bản file trong repo.</p>
+  <p class="note">Sau khi kết nối, app tự đồng bộ dữ liệu Kho mỗi khi bạn thao tác và khi mở app. File tải lên từ máy được lưu riêng trong thư mục fcc-media/page-control của repo, còn nội dung bài và thông tin file được đồng bộ qua localStorage. Nếu giới hạn key đồng bộ, hãy gồm fb_post_library_v12. Dùng repo private và cùng cấu hình GitHub Sync trên mọi máy. File tối đa 50 MiB; tệp lớn hơn nên dùng dịch vụ lưu trữ media riêng. GitHub lưu lịch sử các phiên bản file trong repo.</p>
 </div></div>`;
         (document.body || document.documentElement).appendChild(host);
         const $ = id => root.getElementById(id);
@@ -797,24 +784,19 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
         };
 
         $('connect').onclick = async () => {
-            if (!storageReady) { setStatus('err', 'IndexedDB chưa sẵn sàng. Hãy tải lại trang.'); return; }
-            if (syncing) return;
-            try {
             const next = readForm();
             if (!next.owner || !next.repo || !next.token) { setStatus('err', 'Nhập đủ tài khoản, repo và token.'); return; }
             if (next.owner !== cfg.owner || next.repo !== cfg.repo || next.branch !== cfg.branch || next.path !== cfg.path) {
-                meta = { sha: null, letag: null, base: null, dirty: false, localChangedAt: 0 }; await saveMeta();
+                meta = { sha: null, letag: null, base: null, dirty: false, localChangedAt: 0 }; saveMeta();
             }
-            cfg = next; pats = compile(cfg); await saveCfg();
+            cfg = next; pats = compile(cfg); saveCfg();
             const res = await runSync();
             if (cur.state === 'err') return;
             startWatching(); close();
             if (res.reload) reloadOnce();
-            } catch (e) { setStatus('err', 'Lỗi: ' + e.message); }
         };
         $('syncnow').onclick = () => { if (!configured()) { setStatus('err', 'Chưa kết nối GitHub.'); return; } autoSync(); };
         $('pull').onclick = async () => {
-            if (syncing) return;
             if (!configured()) { setStatus('err', 'Chưa kết nối GitHub.'); return; }
             if (!confirm('Ghi đè TOÀN BỘ dữ liệu máy này bằng dữ liệu trên GitHub?')) return;
             try {
@@ -822,37 +804,29 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                 const head = await remoteHead(false);
                 const doc = head.sha ? await fetchDoc() : null;
                 if (!doc) { setStatus('ok', 'Chưa có file dữ liệu trên GitHub.'); return; }
-                await backupLocal(snapshot());
+                backupLocal(snapshot());
                 const out = {};
                 Object.keys(doc.data || {}).forEach(k => { if (inScope(k)) { const v = doc.data[k]; out[k] = typeof v === 'string' ? v : JSON.stringify(v); } });
                 setLocal(out);
-                meta.sha = head.sha; meta.letag = null; meta.base = await hashMap(out); meta.dirty = false; delete meta.extra; await saveMeta();
+                meta.sha = head.sha; meta.letag = null; meta.base = await hashMap(out); meta.dirty = false; delete meta.extra; saveMeta();
                 reloadOnce();
             } catch (e) { setStatus('err', 'Lỗi: ' + e.message); }
         };
         $('restore').onclick = async () => {
-            if (!storageReady || syncing) return;
-            try {
-            await writes;
-            const b = await dbOp(BACKUP_KEY);
+            const b = loadJSON(BACKUP_KEY, null);
             if (!b || !b.data) { setStatus('err', 'Chưa có bản sao lưu nào trên máy này.'); return; }
             if (!confirm('Khôi phục dữ liệu máy này về bản sao lưu lúc ' + new Date(b.at).toLocaleString() + ' và đẩy lên GitHub?')) return;
             setLocal(b.data);
-            changeSeq++; meta.dirty = true; meta.localChangedAt = Date.now(); await saveMeta();
+            changeSeq++; meta.dirty = true; meta.localChangedAt = Date.now(); saveMeta();
             await runSync();
             if (cur.state !== 'err') reloadOnce();
-            } catch (e) { setStatus('err', 'Lỗi: ' + e.message); }
         };
-        $('off').onclick = async () => {
-            if (!storageReady || syncing) return;
-            try {
+        $('off').onclick = () => {
             if (!confirm('Ngắt kết nối GitHub trên máy này? (Dữ liệu trong app vẫn giữ nguyên)')) return;
-            await persist(CFG_KEY, undefined, 'delete'); await persist(META_KEY, undefined, 'delete');
             silently(() => { LS.removeItem(CFG_KEY); LS.removeItem(META_KEY); });
             clearInterval(watchTimer); watchTimer = null; clearTimeout(pushTimer); clearTimeout(retryTimer);
             cfg = Object.assign({}, cfg, { token: '' }); meta = { sha: null, letag: null, base: null, dirty: false, localChangedAt: 0 };
             fill(); setStatus('off');
-            } catch (e) { setStatus('err', 'Lỗi: ' + e.message); }
         };
     }
     const startUI = () => whenIdle(buildUI, 3000);
@@ -878,8 +852,9 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
             startWatching();
         })();
     }
-    initStorage().then(() => { if (PRESET.pullOnOpen) boot(); else whenIdle(boot, 3000); })
-        .catch(e => setStatus('err', 'Không mở được kho IndexedDB: ' + e.message));
+    if (PRESET.pullOnOpen) boot();                            // đồng bộ NGAY khi mở app, không chờ trình duyệt rảnh
+    else if (document.readyState === 'complete') whenIdle(boot, 3000);
+    else window.addEventListener('load', () => whenIdle(boot, 3000));
 })();
 </script>
 
@@ -1060,9 +1035,9 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                         <div>
                             <div class="flex items-center gap-2 flex-wrap">
                                 <h3 class="text-base md:text-lg font-bold text-white">Import Kho Bài Viết PHOTO & VIDEO Từ Ổ Đĩa Máy Tính Qua Excel</h3>
-                                <span class="bg-cyan-500/20 text-cyan-300 text-[10px] font-mono px-2.5 py-0.5 rounded-full border border-cyan-500/30 font-bold">V14.6 Path-Based Auto-Match</span>
+                                <span class="bg-cyan-500/20 text-cyan-300 text-[10px] font-mono px-2.5 py-0.5 rounded-full border border-cyan-500/30 font-bold">V14.5 Smart Fuzzy Auto-Match Engine</span>
                             </div>
-                            <p class="text-xs text-slate-400 mt-0.5">Ghép bài viết với media theo đường dẫn thư mục trong Excel, không tự ghép chỉ theo tên file; có thể chọn tải media lên GitHub Sync hoặc chỉ lưu trên máy này.</p>
+                            <p class="text-xs text-slate-400 mt-0.5">Tự động nhận diện file, ghép với bài viết; có thể chọn tải media lên GitHub Sync hoặc chỉ lưu trên máy này.</p>
                         </div>
                     </div>
                     <button onclick="closeLocalExcelImportModal()" class="text-slate-400 hover:text-white p-2 text-xl"><i class="fa-solid fa-xmark"></i></button>
@@ -1093,7 +1068,7 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                                 <i class="fa-solid fa-file-arrow-up text-base"></i>
                             </div>
                             <div class="text-slate-200 font-bold text-xs" id="excel-file-name-label">Click hoặc Kéo thả File Excel bài viết vào đây</div>
-                            <div class="text-[10px] text-slate-400 mt-0.5">Hỗ trợ .XLSX, .XLS; dùng đường dẫn tương đối bên trong thư mục media đã chọn.</div>
+                            <div class="text-[10px] text-slate-400 mt-0.5">Hỗ trợ .XLSX, .XLS (Tự động tách bỏ đường dẫn C:\ D:\)</div>
                         </div>
 
                         <div class="flex items-center justify-between text-[11px] pt-1 border-t border-slate-800/80">
@@ -1139,7 +1114,7 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                                 <input type="file" id="local-files-picker" multiple accept="image/*,video/*" onchange="handleLocalMultiFilesSelect(event)" class="hidden">
                             </div>
                             
-                            <div class="text-[10px] text-slate-400">Hãy chọn cả thư mục media để giữ đường dẫn con; file chỉ được tự ghép khi đường dẫn khớp.</div>
+                            <div class="text-[10px] text-slate-400">Ảnh giữ cách đối chiếu hiện tại; Video/Reel chỉ khớp đường dẫn chính xác theo đường dẫn hiển thị khi chọn thư mục (không gợi ý gần đúng).</div>
                         </div>
 
                         <div class="flex items-center justify-between text-[11px] pt-1 border-t border-slate-800/80">
@@ -1221,7 +1196,7 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                         <div class="flex items-center gap-2">
                             <div class="relative w-44">
                                 <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 text-[10px]"></i>
-                                <input type="text" id="matrix-table-search" oninput="renderLocalExcelPreviewTable()" placeholder="Lọc theo đường dẫn..." class="w-full bg-slate-900 border border-slate-800 rounded-lg pl-7 pr-2 py-1 text-[11px] text-slate-200 focus:outline-none focus:border-cyan-500">
+                                <input type="text" id="matrix-table-search" oninput="renderLocalExcelPreviewTable()" placeholder="Lọc theo tên file..." class="w-full bg-slate-900 border border-slate-800 rounded-lg pl-7 pr-2 py-1 text-[11px] text-slate-200 focus:outline-none focus:border-cyan-500">
                             </div>
                             <label class="flex items-center text-[11px] text-slate-300 cursor-pointer">
                                 <input type="checkbox" id="chk-auto-create-folders" class="accent-teal-500 w-3.5 h-3.5 rounded mr-1.5" checked>
@@ -1239,7 +1214,7 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                                     <th class="p-2.5 w-10 text-center">STT</th>
                                     <th class="p-2.5 min-w-[120px]">Thư Mục Kho</th>
                                     <th class="p-2.5 min-w-[75px]">Loại</th>
-                                    <th class="p-2.5 min-w-[220px]">Đường Dẫn File Trên Ổ Đĩa</th>
+                                    <th class="p-2.5 min-w-[170px]">Tên File Trên Ổ Đĩa</th>
                                     <th class="p-2.5 min-w-[240px]">Nội Dung Caption (Spintax)</th>
                                     <th class="p-2.5 min-w-[260px]">Trạng Thái Khớp Tệp & Giải Pháp</th>
                                     <th class="p-2.5 text-center min-w-[90px]">Xem Trước</th>
@@ -3060,11 +3035,33 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         // --- STAGING FOR LOCAL EXCEL & MEDIA MATCHING (V14.5 PRO UPGRADED) ---
         let localExcelRowsParsed = [];
         let loadedLocalFilesList = []; // Array of actual File objects
-        let localDiskFilesMap = new Map(); // normalized relative path (lower) -> File
+        let localDiskFilesMap = new Map(); // normalized relative path -> File
+        let localDiskFilesRevision = 0;
+        let localDiskMatchIndex = null;
+        let localDiskMatchIndexRevision = -1;
         const sessionOnlyMediaFiles = new Map(); // File references held only in RAM for the current tab; never persisted
         let stagedMatchedLibraryPosts = [];
         let matrixActiveStatusFilter = 'all'; // 'all', 'missing', 'matched', 'fuzzy', 'text'
         let currentTargetRowForPicker = null;
+        let fileMatchGeneration = 0;
+        let excelParseGeneration = 0;
+        let activeExcelParseWorker = null;
+        let activeExcelParseWorkerCancel = null;
+        let localPreviewRenderGeneration = 0;
+        let unassignedDrawerGeneration = 0;
+        let unassignedPickerGeneration = 0;
+        const localPreviewObjectUrls = new Map();
+        let libraryRenderGeneration = 0;
+        let quickPickerRenderGeneration = 0;
+        let librarySelectionScopeKey = '';
+        let selectedLibraryPostIds = new Set();
+        let filteredLibraryPostIds = [];
+
+        const yieldToMainThread = () => new Promise(resolve => setTimeout(resolve, 0));
+        const scheduleIdleWork = callback => {
+            if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(callback, { timeout: 80 });
+            else setTimeout(callback, 16);
+        };
 
         // --- INDEXEDDB STORAGE FOR LARGE LOCAL MEDIA FILES ---
         const IDB_NAME = 'FCC_LocalMediaDB_v14';
@@ -3141,7 +3138,6 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 return remoteBlob;
             } catch(e) {
                 console.error('GitHub media download error:', e);
-                if (e && e.isTimeout) throw e;
                 return null;
             }
         }
@@ -3356,46 +3352,13 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         }
 
         // =========================================================================
-        // --- PATH-BASED LOCAL MEDIA MATCHING ---
+        // --- SMART FILENAME NORMALIZATION & ADVANCED FUZZY MATCHING SUITE ---
         // =========================================================================
 
-        /** Chuẩn hóa đường dẫn media; giữ nguyên cấu trúc thư mục để không nhầm các file trùng tên. */
-        function normalizeDiskPath(rawPath) {
-            if (!rawPath) return '';
-            let s = String(rawPath).trim().replace(/^["'`\s]+|["'`\s]+$/g, '').normalize('NFC');
-            s = s.replace(/\\/g, '/').replace(/^[a-z]:/i, '').replace(/^\/+/, '');
-            const parts = [];
-            s.split('/').forEach(part => {
-                const segment = part.trim();
-                if (!segment || segment === '.') return;
-                if (segment === '..') { if (parts.length) parts.pop(); return; }
-                parts.push(segment);
-            });
-            return parts.join('/');
-        }
-
-        function getLocalDiskFilePath(file) {
-            return file ? String(file.webkitRelativePath || file.relativePath || '').trim() : '';
-        }
-
-        function getLocalDiskFilePathKey(file) {
-            return normalizeDiskPath(getLocalDiskFilePath(file)).toLowerCase();
-        }
-
-        function getDisplayedLocalDiskPath(file) {
-            return getLocalDiskFilePath(file) || file?.name || '';
-        }
-
-        function pathsMatchByDirectory(requestedPath, availablePath) {
-            const requested = normalizeDiskPath(requestedPath).toLowerCase().split('/').filter(Boolean);
-            const available = normalizeDiskPath(availablePath).toLowerCase().split('/').filter(Boolean);
-            if (requested.length < 2 || available.length < 2) return false;
-            const shorter = requested.length <= available.length ? requested : available;
-            const longer = requested.length <= available.length ? available : requested;
-            return shorter.every((part, index) => part === longer[longer.length - shorter.length + index]);
-        }
-
-        /** Lấy tên file cuối cùng để dùng cho phần hiển thị hoặc thông tin media, không dùng để tự ghép. */
+        /**
+         * Tách bỏ đường dẫn thư mục (C:\, D:\, /Users/...), loại bỏ dấu ngoặc kép,
+         * chuẩn hóa Unicode NFC tiếng Việt và xóa khoảng trắng thừa.
+         */
         function cleanExtractFilename(rawPath) {
             if (!rawPath) return '';
             let s = String(rawPath).trim();
@@ -3406,6 +3369,39 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             const basename = parts[parts.length - 1].trim();
             // Chuẩn hóa Unicode NFC (rất quan trọng cho tiếng Việt có dấu)
             return basename.normalize('NFC');
+        }
+
+        function normalizeLocalFilePathForMatch(rawPath) {
+            if (!rawPath) return '';
+            return String(rawPath).trim()
+                .replace(/^['"`]+|['"`]+$/g, '')
+                .replace(/\\/g, '/')
+                .replace(/\/{2,}/g, '/')
+                .normalize('NFC')
+                .toLowerCase();
+        }
+
+        function getLocalFilePathForMatch(file) {
+            return String(file?.webkitRelativePath || file?.name || '').trim();
+        }
+
+        function localFileMatchesExactPath(file, requestedPath) {
+            const requestedKey = normalizeLocalFilePathForMatch(requestedPath);
+            return !!requestedKey && requestedKey === normalizeLocalFilePathForMatch(getLocalFilePathForMatch(file));
+        }
+
+        function isVideoOrReelImportItem(item) {
+            if (item && (item.mediaType === 'video' || item.mediaType === 'reel')) return true;
+            const extension = getFileExtension(item?.filePathReq || item?.fileNameReq);
+            return ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'mpeg', 'mpg', '3gp', 'ts', 'mts'].includes(extension);
+        }
+
+        function evaluateExactVideoPathMatch(requestedPath, index) {
+            const pathKey = normalizeLocalFilePathForMatch(requestedPath);
+            const entry = pathKey && index?.exactPath?.get(pathKey);
+            return entry
+                ? { matchedFile: entry.file, matchType: 'exact', suggestion: null, score: 1.0 }
+                : { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
         }
 
         function getFileBaseName(filename) {
@@ -3436,9 +3432,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         /**
          * Tính toán độ tương đồng giữa 2 chuỗi tên tệp (0.0 -> 1.0)
          */
-        function calculateStringSimilarity(str1, str2) {
-            const s1 = simplifySlug(str1);
-            const s2 = simplifySlug(str2);
+        function calculateStringSimilarityFromSlugs(s1, s2, b1 = null, b2 = null) {
             if (!s1 || !s2) return 0;
             if (s1 === s2) return 1.0;
 
@@ -3456,8 +3450,8 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 return bg;
             };
 
-            const b1 = getBigrams(s1);
-            const b2 = getBigrams(s2);
+            b1 = b1 || getBigrams(s1);
+            b2 = b2 || getBigrams(s2);
             let intersect = 0;
             b1.forEach(item => { if (b2.has(item)) intersect++; });
 
@@ -3465,33 +3459,62 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             return total > 0 ? (2.0 * intersect) / total : 0;
         }
 
-        /** Tự ghép theo đường dẫn thư mục; gợi ý gần đúng cũng so sánh toàn bộ đường dẫn. */
-        function evaluateFileMatch(requestedRaw, availableFiles, assignedFiles = new Set()) {
+        function calculateStringSimilarity(str1, str2) {
+            return calculateStringSimilarityFromSlugs(simplifySlug(str1), simplifySlug(str2));
+        }
+
+        /**
+         * Thuật toán khớp đa tầng (Multi-tier Matcher):
+         * 1. Khớp chính xác tên file (Exact Case-insensitive)
+         * 2. Khớp cùng tên gốc (Base Name), khác phần mở rộng (.jpg vs .jpeg, .png, .mp4, ...)
+         * 3. Khớp Slug rút gọn
+         * 4. Tìm tệp tương đồng nhất (Fuzzy match suggestion)
+         */
+        function evaluateFileMatch(requestedRaw, availableFiles, assignedFileNames = new Set()) {
             if (!requestedRaw || !availableFiles || !availableFiles.length) {
                 return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
             }
 
-            const cleanReq = normalizeDiskPath(requestedRaw);
-            const requestedSegments = cleanReq.split('/').filter(Boolean);
-            if (requestedSegments.length < 2) return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+            const cleanReq = cleanExtractFilename(requestedRaw);
+            const cleanReqLower = cleanReq.toLowerCase();
+            const reqBaseName = getFileBaseName(cleanReq).toLowerCase();
+            const reqSlug = simplifySlug(cleanReq);
 
-            const candidates = availableFiles.filter(file => !assignedFiles.has(file) && getLocalDiskFilePath(file));
-            const exactMatches = candidates.filter(file => normalizeDiskPath(getLocalDiskFilePath(file)).toLowerCase() === cleanReq.toLowerCase());
-            if (exactMatches.length === 1) return { matchedFile: exactMatches[0], matchType: 'path_exact', suggestion: null, score: 1.0 };
-            if (exactMatches.length > 1) return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+            // Tier 1: Khớp chính xác hoàn hảo
+            for (let f of availableFiles) {
+                const fClean = cleanExtractFilename(f.name);
+                if (fClean.toLowerCase() === cleanReqLower) {
+                    return { matchedFile: f, matchType: 'exact', suggestion: null, score: 1.0 };
+                }
+            }
 
-            const pathMatches = candidates.filter(file => pathsMatchByDirectory(cleanReq, getLocalDiskFilePath(file)));
-            if (pathMatches.length === 1) return { matchedFile: pathMatches[0], matchType: 'path_match', suggestion: null, score: 0.98 };
-            if (pathMatches.length > 1) return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+            // Tier 2: Khớp tên gốc (BaseName) - cùng tên nhưng khác đuôi mở rộng
+            for (let f of availableFiles) {
+                const fBase = getFileBaseName(f.name).toLowerCase();
+                if (fBase === reqBaseName) {
+                    return { matchedFile: f, matchType: 'extension_variant', suggestion: null, score: 0.95 };
+                }
+            }
 
-            // Gợi ý không tự gán; so sánh đường dẫn đầy đủ để thư mục vẫn tham gia tính điểm.
+            // Tier 3: Khớp Slug (bỏ qua dấu gạch dưới, gạch ngang, khoảng trắng, tiếng Việt)
+            for (let f of availableFiles) {
+                const fSlug = simplifySlug(f.name);
+                if (fSlug === reqSlug) {
+                    return { matchedFile: f, matchType: 'slug_match', suggestion: null, score: 0.90 };
+                }
+            }
+
+            // Tier 4: Fuzzy Matching gợi ý tệp tương đồng trong danh sách tệp chưa gán
             let bestCandidate = null;
             let highestScore = 0;
-            for (let f of candidates) {
-                const availablePath = getLocalDiskFilePath(f);
-                if (normalizeDiskPath(availablePath).split('/').filter(Boolean).length < 2) continue;
-                const score = calculateStringSimilarity(cleanReq, normalizeDiskPath(availablePath));
-                if (score > highestScore) { highestScore = score; bestCandidate = f; }
+
+            for (let f of availableFiles) {
+                const fClean = cleanExtractFilename(f.name);
+                const score = calculateStringSimilarity(cleanReq, fClean);
+                if (score > highestScore) {
+                    highestScore = score;
+                    bestCandidate = f;
+                }
             }
 
             if (bestCandidate && highestScore >= 0.55) {
@@ -3503,6 +3526,87 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 };
             }
 
+            return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+        }
+
+        async function buildLocalDiskMatchIndex() {
+            if (localDiskMatchIndex && localDiskMatchIndexRevision === localDiskFilesRevision) return localDiskMatchIndex;
+
+            const revision = localDiskFilesRevision;
+            const entries = [];
+            const exact = new Map();
+            const exactPath = new Map();
+            const base = new Map();
+            const slug = new Map();
+            for (let index = 0; index < loadedLocalFilesList.length; index++) {
+                const file = loadedLocalFilesList[index];
+                const cleanName = cleanExtractFilename(file.name);
+                const nameLower = cleanName.toLowerCase();
+                const baseName = getFileBaseName(cleanName).toLowerCase();
+                const simplified = simplifySlug(cleanName);
+                const bigrams = new Set();
+                for (let i = 0; i < simplified.length - 1; i++) bigrams.add(simplified.substring(i, i + 2));
+                const entry = { file, nameLower, baseName, slug: simplified, bigrams };
+                entries.push(entry);
+                if (!exact.has(nameLower)) exact.set(nameLower, entry);
+                const localPath = normalizeLocalFilePathForMatch(getLocalFilePathForMatch(file));
+                if (localPath && !exactPath.has(localPath)) exactPath.set(localPath, entry);
+                if (!base.has(baseName)) base.set(baseName, entry);
+                if (!slug.has(simplified)) slug.set(simplified, entry);
+                if (index > 0 && index % 400 === 0) await yieldToMainThread();
+                if (revision !== localDiskFilesRevision) return null;
+            }
+
+            const index = { entries, exact, exactPath, base, slug };
+            localDiskMatchIndex = index;
+            localDiskMatchIndexRevision = revision;
+            return index;
+        }
+
+        async function evaluateFileMatchWithIndex(requestedRaw, index, shouldContinue = () => true) {
+            if (!requestedRaw || !index || !index.entries.length) {
+                return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+            }
+
+            const cleanReq = cleanExtractFilename(requestedRaw);
+            const reqSlug = simplifySlug(cleanReq);
+            const exact = index.exact.get(cleanReq.toLowerCase());
+            if (exact) return { matchedFile: exact.file, matchType: 'exact', suggestion: null, score: 1.0 };
+
+            const base = index.base.get(getFileBaseName(cleanReq).toLowerCase());
+            if (base) return { matchedFile: base.file, matchType: 'extension_variant', suggestion: null, score: 0.95 };
+
+            const slug = index.slug.get(reqSlug);
+            if (slug) return { matchedFile: slug.file, matchType: 'slug_match', suggestion: null, score: 0.90 };
+
+            let bestCandidate = null;
+            let highestScore = 0;
+            let requestBigrams = null;
+            if (reqSlug) {
+                requestBigrams = new Set();
+                for (let i = 0; i < reqSlug.length - 1; i++) requestBigrams.add(reqSlug.substring(i, i + 2));
+            }
+            for (let entryIndex = 0; entryIndex < index.entries.length; entryIndex++) {
+                const entry = index.entries[entryIndex];
+                const score = calculateStringSimilarityFromSlugs(reqSlug, entry.slug, requestBigrams, entry.bigrams);
+                if (score > highestScore) {
+                    highestScore = score;
+                    bestCandidate = entry.file;
+                }
+                if (entryIndex > 0 && entryIndex % 400 === 0) {
+                    await yieldToMainThread();
+                    if (!shouldContinue()) return null;
+                }
+            }
+
+            if (bestCandidate && highestScore >= 0.55) {
+                return {
+                    matchedFile: null,
+                    matchType: 'fuzzy_suggestion',
+                    suggestion: bestCandidate,
+                    score: Math.round(highestScore * 100)
+                };
+            }
             return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
         }
 
@@ -3616,16 +3720,26 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             });
         }
 
+        function getLibraryFolderCounts() {
+            const counts = new Map();
+            for (const post of postLibrary) {
+                const folderId = post.folderId || 'folder_default';
+                counts.set(folderId, (counts.get(folderId) || 0) + 1);
+            }
+            return counts;
+        }
+
         function renderFolderManageList() {
             const container = document.getElementById('folder-list-container');
             if (!container) return;
+            const folderCounts = getLibraryFolderCounts();
 
             container.innerHTML = libraryFolders.map(f => `
                 <div class="flex items-center justify-between p-2.5 bg-slate-900 border border-slate-800 rounded-xl text-xs">
                     <div class="flex items-center gap-2 font-bold text-slate-200">
                         <i class="fa-solid fa-folder text-${f.color}-400"></i>
                         <span>${escapeHtml(f.name)}</span>
-                        <span class="text-[10px] text-slate-500 font-mono">(${postLibrary.filter(p => (p.folderId || 'folder_default') === f.id).length} bài)</span>
+                        <span class="text-[10px] text-slate-500 font-mono">(${folderCounts.get(f.id) || 0} bài)</span>
                     </div>
                     ${f.id !== 'folder_default' ? `
                         <button onclick="deleteCustomFolder('${f.id}')" class="text-slate-500 hover:text-red-400 p-1"><i class="fa-solid fa-trash-can"></i></button>
@@ -3637,6 +3751,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         function renderLibraryFolderTabs() {
             const tabsBar = document.getElementById('library-folder-tabs-bar');
             if (!tabsBar) return;
+            const folderCounts = getLibraryFolderCounts();
 
             let html = `
                 <button onclick="selectLibraryFolderFilter('all')" class="folder-tab ${selectedActiveFolderId === 'all' ? 'folder-tab-active' : 'bg-slate-950 text-slate-400 hover:text-slate-200'} border border-slate-800 px-3 py-1.5 rounded-xl text-xs font-semibold transition shrink-0 flex items-center gap-1.5">
@@ -3645,7 +3760,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             `;
 
             libraryFolders.forEach(f => {
-                const count = postLibrary.filter(p => (p.folderId || 'folder_default') === f.id).length;
+                const count = folderCounts.get(f.id) || 0;
                 const isActive = selectedActiveFolderId === f.id;
                 html += `
                     <button onclick="selectLibraryFolderFilter('${f.id}')" class="folder-tab ${isActive ? 'folder-tab-active' : 'bg-slate-950 text-slate-300 hover:text-white'} border border-slate-800 px-3 py-1.5 rounded-xl text-xs font-semibold transition shrink-0 flex items-center gap-1.5">
@@ -3716,14 +3831,15 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             const targetFolderId = document.getElementById('bulk-move-folder-select').value;
             if (!targetFolderId) return;
 
-            const selectedIds = [...document.querySelectorAll('.library-post-checkbox:checked')].map(cb => cb.value);
+            const selectedIds = getSelectedLibraryPostIds();
             if (!selectedIds.length) {
                 showToast('Vui lòng chọn ít nhất 1 bài viết để chuyển thư mục!', 'warning');
                 return;
             }
 
+            const selectedIdSet = new Set(selectedIds);
             postLibrary.forEach(p => {
-                if (selectedIds.includes(p.id)) p.folderId = targetFolderId;
+                if (selectedIdSet.has(String(p.id))) p.folderId = targetFolderId;
             });
 
             savePostLibraryToStorage();
@@ -3738,16 +3854,16 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     "STT": 1,
                     "THƯ MỤC KHO": "🔥 Khuyến Mãi",
                     "LOẠI MEDIA": "photo",
-                    "ĐƯỜNG DẪN FILE TRÊN Ổ ĐĨA": "KhuyenMai/ao_thun_mua_he.jpg",
+                    "TÊN FILE TRÊN Ổ ĐĨA": "ao_thun_mua_he.jpg",
                     "TIÊU ĐỀ VIDEO / REEL": "",
                     "NỘI DUNG CAPTION (SPINTAX & TAG)": "{🔥 Siêu Sale|⚡ Xả Kho Sốc} Mẫu áo thun cao cấp vừa cập bến! Nhanh tay inbox rinh quà @followers",
-                    "GHI CHÚ": "Ảnh chụp thực tế tại shop; chọn thư mục media chứa nhánh KhuyenMai"
+                    "GHI CHÚ": "Ảnh chụp thực tế tại shop (Hỗ trợ cả đường dẫn D:\\Photos\\ao_thun_mua_he.jpg)"
                 },
                 {
                     "STT": 2,
                     "THƯ MỤC KHO": "🎬 Video & Reel",
                     "LOẠI MEDIA": "video",
-                    "ĐƯỜNG DẪN FILE TRÊN Ổ ĐĨA": "Video/clip_review_dam.mp4",
+                    "TÊN FILE TRÊN Ổ ĐĨA": "clip_review_dam.mp4",
                     "TIÊU ĐỀ VIDEO / REEL": "Cận cảnh chất liệu đầm dạ hội 2026",
                     "NỘI DUNG CAPTION (SPINTAX & TAG)": "{Cực phẩm|Đỉnh chóp} đầm dạ hội mùa mới, chất liệu mềm mịn co giãn cực tốt inbox đặt hàng @followers",
                     "GHI CHÚ": "Video ngang 16:9 HD"
@@ -3756,7 +3872,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     "STT": 3,
                     "THƯ MỤC KHO": "🎬 Video & Reel",
                     "LOẠI MEDIA": "reel",
-                    "ĐƯỜNG DẪN FILE TRÊN Ổ ĐĨA": "Reels/reel_viral_bien.mp4",
+                    "TÊN FILE TRÊN Ổ ĐĨA": "reel_viral_bien.mp4",
                     "TIÊU ĐỀ VIDEO / REEL": "Outfit đi biển hot trend",
                     "NỘI DUNG CAPTION (SPINTAX & TAG)": "{Bật mí|Gợi ý} outfit đi biển cực tôn dáng cho các nàng mùa hè này! Thả tim và lưu ngay @followers",
                     "GHI CHÚ": "Video dọc 9:16 dưới 60s"
@@ -3765,7 +3881,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     "STT": 4,
                     "THƯ MỤC KHO": "💡 Chia Sẻ",
                     "LOẠI MEDIA": "post",
-                    "ĐƯỜNG DẪN FILE TRÊN Ổ ĐĨA": "",
+                    "TÊN FILE TRÊN Ổ ĐĨA": "",
                     "TIÊU ĐỀ VIDEO / REEL": "",
                     "NỘI DUNG CAPTION (SPINTAX & TAG)": "{Chúc cả nhà|Chào buổi sáng các bạn} một tuần mới tràn đầy năng lượng và bứt phá doanh số! @followers",
                     "GHI CHÚ": "Bài viết thuần text chào tuần mới"
@@ -3785,10 +3901,10 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
             const guideData = [
                 { "MỤC": "1. LOẠI MEDIA HỢP LỆ", "HƯỚNG DẪN": "Điền một trong các giá trị: photo (hoặc ảnh), video, reel, post (hoặc text)." },
-                { "MỤC": "2. ĐƯỜNG DẪN FILE TRÊN Ổ ĐĨA", "HƯỚNG DẪN": "Điền đường dẫn có cả thư mục và tên file, ví dụ KhuyenMai/Hinh1.jpg hoặc D:\\Anh\\Hinh1.jpg. Chọn thư mục media ở bước 2 để giữ đường dẫn con. Tên file đơn lẻ không được tự ghép." },
+                { "MỤC": "2. TÊN FILE TRÊN Ổ ĐĨA", "HƯỚNG DẪN": "Ảnh giữ cách đối chiếu hiện tại. Video/Reel phải có đường dẫn khớp chính xác với đường dẫn hiển thị trong bộ chọn thư mục (hoặc đúng tên nếu chọn file riêng lẻ); không khớp gần đúng hay khác đuôi." },
                 { "MỤC": "3. THƯ MỤC KHO", "HƯỚNG DẪN": "Tên thư mục để hệ thống tự động phân loại. Nếu thư mục chưa có, hệ thống sẽ tự động tạo mới." },
                 { "MỤC": "4. CÚ PHÁP SPINTAX", "HƯỚNG DẪN": "Sử dụng {Từ 1|Từ 2|Từ 3} để hệ thống tự động đảo câu chống Spam Facebook cực tốt." },
-                { "MỤC": "5. KHỚP THEO ĐƯỜNG DẪN", "HƯỚNG DẪN": "Hệ thống tự ghép theo đường dẫn thư mục và tên file; không ghép tự động theo riêng tên file. Đường dẫn gần giống chỉ hiện thành gợi ý để bạn duyệt." }
+                { "MỤC": "5. NÂNG CẤP V14.5 SMART MATCH", "HƯỚNG DẪN": "Gợi ý khớp gần đúng và khác đuôi vẫn dùng cho ảnh. Video/Reel chỉ nhận đường dẫn chính xác để tránh gán nhầm tệp." }
             ];
             const wsGuide = XLSX.utils.json_to_sheet(guideData);
             wsGuide['!cols'] = [{ wch: 28 }, { wch: 85 }];
@@ -3817,13 +3933,27 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         }
 
         function closeLocalExcelImportModal() {
+            localPreviewRenderGeneration++;
+            unassignedDrawerGeneration++;
+            unassignedPickerGeneration++;
             document.getElementById('local-excel-import-modal').classList.add('hidden');
         }
 
         function clearImportStaging() {
+            localPreviewRenderGeneration++;
+            unassignedDrawerGeneration++;
+            unassignedPickerGeneration++;
+            fileMatchGeneration++;
+            excelParseGeneration++;
+            if (activeExcelParseWorkerCancel) activeExcelParseWorkerCancel();
+            localPreviewObjectUrls.forEach(url => URL.revokeObjectURL(url));
+            localPreviewObjectUrls.clear();
             localExcelRowsParsed = [];
             loadedLocalFilesList = [];
             localDiskFilesMap.clear();
+            localDiskFilesRevision++;
+            localDiskMatchIndex = null;
+            localDiskMatchIndexRevision = -1;
             stagedMatchedLibraryPosts = [];
             matrixActiveStatusFilter = 'all';
 
@@ -3836,6 +3966,16 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             renderLocalExcelPreviewTable();
             renderUnassignedDrawer();
             showToast('Đã làm mới dữ liệu nạp!', 'info');
+        }
+
+        function getLocalPreviewObjectUrl(file) {
+            if (!file) return '';
+            let url = localPreviewObjectUrls.get(file);
+            if (!url) {
+                url = URL.createObjectURL(file);
+                localPreviewObjectUrls.set(file, url);
+            }
+            return url;
         }
 
         // Drag & Drop handlers for Excel file
@@ -3863,28 +4003,45 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             }
         }
 
-        function parseExcelFile(file) {
+        async function parseExcelFile(file) {
             if (!file.name.match(/\.(xlsx|xls|csv)$/i)) {
                 showToast('Vui lòng chọn tệp Excel (.xlsx, .xls) hoặc .csv!', 'warning');
                 return;
             }
 
+            const generation = ++excelParseGeneration;
+            if (activeExcelParseWorkerCancel) activeExcelParseWorkerCancel();
             document.getElementById('excel-file-name-label').innerText = `📄 ${file.name}`;
-            const reader = new FileReader();
-
-            reader.onload = function(evt) {
+            const rowBadge = document.getElementById('excel-rows-count-badge');
+            rowBadge.innerText = 'Đang phân tích tệp…';
+            try {
+                let rows;
+                let usedWorker = false;
                 try {
-                    const data = new Uint8Array(evt.target.result);
-                    const workbook = XLSX.read(data, { type: 'array' });
+                    rows = await parseExcelRowsInWorker(file);
+                    usedWorker = true;
+                } catch (workerError) {
+                    if (generation !== excelParseGeneration) return;
+                    rowBadge.innerText = 'Đang phân tích tệp…';
+                    const buffer = await readLocalFileAsArrayBuffer(file);
+                    const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array' });
                     const sheetName = workbook.SheetNames[0];
-                    const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName]);
+                    rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName]);
+                    console.info('Excel Worker không khả dụng, đã dùng chế độ tương thích:', workerError);
+                }
+                if (generation !== excelParseGeneration) return;
 
-                    if (!rows || !rows.length) {
-                        showToast('File Excel không có dữ liệu!', 'warning');
-                        return;
-                    }
+                if (!rows || !rows.length) {
+                    rowBadge.innerText = '0 Dòng';
+                    showToast('File Excel không có dữ liệu!', 'warning');
+                    return;
+                }
 
-                    localExcelRowsParsed = rows.map((r, idx) => {
+                localExcelRowsParsed = [];
+                for (let start = 0; start < rows.length; start += 250) {
+                    const end = Math.min(start + 250, rows.length);
+                    for (let idx = start; idx < end; idx++) {
+                        const r = rows[idx];
                         const content = r["NỘI DUNG CAPTION (SPINTAX & TAG)"] || r["NỘI DUNG CAPTION"] || r["content"] || r["Caption"] || r["Nội dung"] || "";
                         let rawType = String(r["LOẠI MEDIA"] || r["LOẠI BÀI VIẾT"] || r["type"] || "photo").toLowerCase().trim();
                         if (rawType.includes('ảnh') || rawType.includes('photo') || rawType.includes('image')) rawType = 'photo';
@@ -3892,18 +4049,17 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                         else if (rawType.includes('video') || rawType.includes('clip')) rawType = 'video';
                         else if (rawType.includes('post') || rawType.includes('text') || rawType.includes('chữ')) rawType = 'post';
 
-                        // Giữ nguyên đường dẫn để ghép đúng cả thư mục, không bóc về tên file.
-                        const rawFileCell = String(r["ĐƯỜNG DẪN FILE TRÊN Ổ ĐĨA"] || r["ĐƯỜNG DẪN FILE MEDIA TRÊN Ổ ĐĨA"] || r["FILE PATH"] || r["filePath"] || r["TÊN FILE TRÊN Ổ ĐĨA"] || r["TÊN FILE MEDIA TRÊN Ổ ĐĨA"] || r["fileName"] || r["Tên File"] || "").trim();
-                        const filePathReq = rawFileCell;
-
+                        const rawFileCell = String(r["TÊN FILE TRÊN Ổ ĐĨA"] || r["TÊN FILE MEDIA TRÊN Ổ ĐĨA"] || r["fileName"] || r["Tên File"] || "").trim();
+                        const fileNameReq = cleanExtractFilename(rawFileCell);
                         const folderName = String(r["THƯ MỤC KHO"] || r["TÊN THƯ MỤC"] || r["Thư mục"] || "Mặc Định").trim();
                         const videoTitle = String(r["TIÊU ĐỀ VIDEO / REEL"] || r["TIÊU ĐỀ VIDEO"] || r["title"] || "").trim();
 
-                        return {
+                        localExcelRowsParsed.push({
                             rowIdx: idx + 1,
                             content: content,
                             mediaType: rawType,
-                            filePathReq: filePathReq,
+                            fileNameReq: fileNameReq,
+                            filePathReq: rawFileCell,
                             folderName: folderName,
                             videoTitle: videoTitle,
                             matchedFile: null,
@@ -3911,20 +4067,82 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                             fuzzyCandidate: null,
                             fuzzyScore: 0,
                             manuallyAssigned: false
-                        };
-                    });
-
-                    document.getElementById('excel-rows-count-badge').innerText = `${localExcelRowsParsed.length} Dòng`;
-                    reMatchExcelWithLocalFiles();
-                    showToast(`Đã đọc thành công ${localExcelRowsParsed.length} dòng bài viết từ Excel!`, 'success');
-
-                } catch(err) {
-                    console.error(err);
-                    showToast('Lỗi khi đọc file Excel: ' + err.message, 'error');
+                        });
+                    }
+                    rowBadge.innerText = `Đang chuẩn hóa ${end}/${rows.length} dòng…`;
+                    await yieldToMainThread();
+                    if (generation !== excelParseGeneration) return;
                 }
-            };
 
-            reader.readAsArrayBuffer(file);
+                rowBadge.innerText = `${localExcelRowsParsed.length} Dòng`;
+                await reMatchExcelWithLocalFiles();
+                if (generation !== excelParseGeneration) return;
+                showToast(`Đã đọc thành công ${localExcelRowsParsed.length} dòng bài viết từ Excel!${usedWorker ? ' Đã phân tích trong luồng nền.' : ''}`, 'success');
+            } catch(err) {
+                if (generation !== excelParseGeneration) return;
+                console.error(err);
+                rowBadge.innerText = 'Lỗi đọc tệp';
+                showToast('Lỗi khi đọc file Excel: ' + err.message, 'error');
+            }
+        }
+
+        async function readLocalFileAsArrayBuffer(file) {
+            if (typeof file.arrayBuffer === 'function') return file.arrayBuffer();
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = event => resolve(event.target.result);
+                reader.onerror = () => reject(reader.error || new Error('Không đọc được tệp Excel.'));
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        async function parseExcelRowsInWorker(file) {
+            if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || typeof URL.createObjectURL !== 'function') {
+                throw new Error('Trình duyệt không hỗ trợ Web Worker.');
+            }
+            const xlsxScriptUrl = [...document.scripts].map(script => script.src).find(src => /xlsx\.full\.min\.js/i.test(src));
+            if (!xlsxScriptUrl) throw new Error('Không tìm thấy thư viện Excel đã tải trong trang.');
+
+            const workerCode = `
+                self.onmessage = function(event) {
+                    try {
+                        importScripts(${JSON.stringify(xlsxScriptUrl)});
+                        const workbook = XLSX.read(new Uint8Array(event.data), { type: 'array' });
+                        const sheetName = workbook.SheetNames[0];
+                        const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName]);
+                        self.postMessage({ rows: rows });
+                    } catch (error) {
+                        self.postMessage({ error: error && error.message ? error.message : String(error) });
+                    }
+                };
+            `;
+            const workerUrl = URL.createObjectURL(new Blob([workerCode], { type: 'text/javascript' }));
+            const buffer = await readLocalFileAsArrayBuffer(file);
+            return await new Promise((resolve, reject) => {
+                let settled = false;
+                let worker;
+                try { worker = new Worker(workerUrl); }
+                catch (error) { URL.revokeObjectURL(workerUrl); reject(error); return; }
+                activeExcelParseWorker = worker;
+                const finish = (error, rows) => {
+                    if (settled) return;
+                    settled = true;
+                    worker.terminate();
+                    if (activeExcelParseWorker === worker) activeExcelParseWorker = null;
+                    if (activeExcelParseWorkerCancel === cancel) activeExcelParseWorkerCancel = null;
+                    URL.revokeObjectURL(workerUrl);
+                    if (error) reject(error);
+                    else resolve(rows);
+                };
+                const cancel = () => finish(new Error('Phân tích tệp đã bị thay thế.'));
+                activeExcelParseWorkerCancel = cancel;
+                worker.onmessage = event => event.data && event.data.error
+                    ? finish(new Error(event.data.error))
+                    : finish(null, event.data && event.data.rows);
+                worker.onerror = event => finish(new Error(event.message || 'Web Worker không thể phân tích tệp Excel.'));
+                try { worker.postMessage(buffer, [buffer]); }
+                catch (error) { finish(error); }
+            });
         }
 
         // Folder & Multi-files local disk pickers
@@ -3959,76 +4177,110 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             }
         }
 
-        function addLocalDiskFiles(fileList) {
+        async function addLocalDiskFiles(fileList) {
             let countNew = 0;
-            fileList.forEach(f => {
-                const pathKey = getLocalDiskFilePathKey(f);
-                if (pathKey ? localDiskFilesMap.has(pathKey) : loadedLocalFilesList.includes(f)) return;
-                loadedLocalFilesList.push(f);
-                if (pathKey) localDiskFilesMap.set(pathKey, f);
-                countNew++;
-            });
+            const total = fileList ? fileList.length : 0;
+            for (let index = 0; index < total; index++) {
+                const f = fileList[index];
+                const cleanName = cleanExtractFilename(f.name);
+                const nameKey = normalizeLocalFilePathForMatch(getLocalFilePathForMatch(f)) || cleanName.toLowerCase();
 
+                if (!localDiskFilesMap.has(nameKey)) {
+                    loadedLocalFilesList.push(f);
+                    localDiskFilesMap.set(nameKey, f);
+                    countNew++;
+                }
+                if (index > 0 && index % 400 === 0) {
+                    document.getElementById('local-disk-files-stat').innerText = `Đang quét ${index + 1}/${total} tệp · đã nạp ${loadedLocalFilesList.length}`;
+                    await yieldToMainThread();
+                }
+            }
+
+            if (countNew) {
+                localDiskFilesRevision++;
+                localDiskMatchIndex = null;
+                localDiskMatchIndexRevision = -1;
+            }
             document.getElementById('local-disk-files-stat').innerText = `${loadedLocalFilesList.length} tệp đã nạp`;
-            reMatchExcelWithLocalFiles();
+            await reMatchExcelWithLocalFiles();
             showToast(`Đã nạp ${countNew} tệp mới từ ổ đĩa máy tính!`, 'success');
         }
 
         /**
          * Chạy đối soát thông minh toàn bộ bài viết đã nạp từ Excel với các file trên ổ đĩa
          */
-        function reMatchExcelWithLocalFiles() {
+        async function reMatchExcelWithLocalFiles() {
             if (!localExcelRowsParsed.length) {
                 renderLocalExcelPreviewTable();
                 return;
             }
 
-            const assignedFiles = new Set();
+            const generation = ++fileMatchGeneration;
+            const index = await buildLocalDiskMatchIndex();
+            if (generation !== fileMatchGeneration || !index) return;
+            const assignedFileNames = new Set();
+            const nextRows = new Array(localExcelRowsParsed.length);
+            let sliceStartedAt = performance.now();
 
-            stagedMatchedLibraryPosts = localExcelRowsParsed.map((item, idx) => {
+            for (let idx = 0; idx < localExcelRowsParsed.length; idx++) {
+                const item = localExcelRowsParsed[idx];
                 // Nếu người dùng đã tự gán file thủ công trước đó thì giữ nguyên
                 if (item.manuallyAssigned && item.matchedFile) {
-                    assignedFiles.add(item.matchedFile);
-                    return item;
+                    assignedFileNames.add(cleanExtractFilename(item.matchedFile.name).toLowerCase());
+                    nextRows[idx] = item;
+                    continue;
                 }
 
-                if (item.mediaType === 'post' || !item.filePathReq) {
-                    return {
+                if (item.mediaType === 'post' || !item.fileNameReq) {
+                    nextRows[idx] = {
                         ...item,
                         matchedFile: null,
                         matchType: 'none',
                         fuzzyCandidate: null,
                         fuzzyScore: 0
                     };
+                    continue;
                 }
 
-                const evalRes = evaluateFileMatch(item.filePathReq, loadedLocalFilesList, assignedFiles);
+                const evalRes = isVideoOrReelImportItem(item)
+                    ? evaluateExactVideoPathMatch(item.filePathReq || item.fileNameReq, index)
+                    : await evaluateFileMatchWithIndex(item.fileNameReq, index, () => generation === fileMatchGeneration);
+                if (generation !== fileMatchGeneration || !evalRes) return;
                 if (evalRes.matchedFile) {
-                    assignedFiles.add(evalRes.matchedFile);
+                    assignedFileNames.add(cleanExtractFilename(evalRes.matchedFile.name).toLowerCase());
                 }
 
-                return {
+                nextRows[idx] = {
                     ...item,
                     matchedFile: evalRes.matchedFile,
                     matchType: evalRes.matchType,
                     fuzzyCandidate: evalRes.suggestion,
                     fuzzyScore: evalRes.score
                 };
-            });
+                if (performance.now() - sliceStartedAt >= 10) {
+                    document.getElementById('local-disk-files-stat').innerText = `Đang đối soát ${idx + 1}/${localExcelRowsParsed.length} dòng`;
+                    await yieldToMainThread();
+                    if (generation !== fileMatchGeneration) return;
+                    sliceStartedAt = performance.now();
+                }
+            }
 
+            if (generation !== fileMatchGeneration) return;
+            stagedMatchedLibraryPosts = nextRows;
+            document.getElementById('local-disk-files-stat').innerText = `${loadedLocalFilesList.length} tệp đã nạp`;
             renderLocalExcelPreviewTable();
             renderUnassignedDrawer();
         }
 
         function getUnassignedDiskFiles() {
-            const assignedFiles = new Set();
+            const assignedNames = new Set();
             stagedMatchedLibraryPosts.forEach(item => {
                 if (item.matchedFile) {
-                    assignedFiles.add(item.matchedFile);
+                    assignedNames.add(normalizeLocalFilePathForMatch(getLocalFilePathForMatch(item.matchedFile)));
                 }
             });
 
-            return loadedLocalFilesList.filter(f => !assignedFiles.has(f));
+            return loadedLocalFilesList.filter(f => !assignedNames.has(normalizeLocalFilePathForMatch(getLocalFilePathForMatch(f))));
         }
 
         function setMatrixStatusFilter(status) {
@@ -4041,6 +4293,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
         function renderLocalExcelPreviewTable() {
             const tbody = document.getElementById('local-excel-preview-tbody');
+            const generation = ++localPreviewRenderGeneration;
             const searchKeyword = (document.getElementById('matrix-table-search')?.value || '').toLowerCase().trim();
 
             if (!stagedMatchedLibraryPosts.length) {
@@ -4087,35 +4340,41 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             }
 
             // Lọc danh sách hiển thị
-            let displayedItems = stagedMatchedLibraryPosts.map((item, originalIndex) => ({ ...item, originalIndex }));
+            let displayedIndexes = stagedMatchedLibraryPosts.map((_, originalIndex) => originalIndex);
 
             if (matrixActiveStatusFilter === 'missing') {
-                displayedItems = displayedItems.filter(item => item.mediaType !== 'post' && !item.matchedFile);
+                displayedIndexes = displayedIndexes.filter(index => stagedMatchedLibraryPosts[index].mediaType !== 'post' && !stagedMatchedLibraryPosts[index].matchedFile);
             } else if (matrixActiveStatusFilter === 'matched') {
-                displayedItems = displayedItems.filter(item => item.matchedFile);
+                displayedIndexes = displayedIndexes.filter(index => stagedMatchedLibraryPosts[index].matchedFile);
             } else if (matrixActiveStatusFilter === 'fuzzy') {
-                displayedItems = displayedItems.filter(item => !item.matchedFile && item.fuzzyCandidate);
+                displayedIndexes = displayedIndexes.filter(index => !stagedMatchedLibraryPosts[index].matchedFile && stagedMatchedLibraryPosts[index].fuzzyCandidate);
             } else if (matrixActiveStatusFilter === 'text') {
-                displayedItems = displayedItems.filter(item => item.mediaType === 'post');
+                displayedIndexes = displayedIndexes.filter(index => stagedMatchedLibraryPosts[index].mediaType === 'post');
             }
 
             if (searchKeyword) {
-                displayedItems = displayedItems.filter(item => 
+                displayedIndexes = displayedIndexes.filter(index => {
+                    const item = stagedMatchedLibraryPosts[index];
+                    return (item.fileNameReq && item.fileNameReq.toLowerCase().includes(searchKeyword)) ||
                     (item.filePathReq && item.filePathReq.toLowerCase().includes(searchKeyword)) ||
                     (item.content && item.content.toLowerCase().includes(searchKeyword)) ||
-                    (item.folderName && item.folderName.toLowerCase().includes(searchKeyword))
-                );
+                    (item.folderName && item.folderName.toLowerCase().includes(searchKeyword));
+                });
             }
 
-            if (!displayedItems.length) {
+            if (!displayedIndexes.length) {
                 tbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-slate-500">Không có bài viết nào phù hợp với bộ lọc hiện tại.</td></tr>`;
                 return;
             }
 
             const unassignedList = getUnassignedDiskFiles();
-
-            tbody.innerHTML = displayedItems.map(item => {
-                const idx = item.originalIndex;
+            tbody.innerHTML = '';
+            let renderedCount = 0;
+            const renderNextChunk = () => {
+                if (generation !== localPreviewRenderGeneration) return;
+                const chunkIndexes = displayedIndexes.slice(renderedCount, renderedCount + 60);
+                const html = chunkIndexes.map(idx => {
+                const item = stagedMatchedLibraryPosts[idx];
                 const isText = item.mediaType === 'post';
                 let statusHtml = '';
                 let previewHtml = '<span class="text-slate-600 font-mono">--</span>';
@@ -4131,11 +4390,12 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 } else if (item.matchedFile) {
                     const sizeMb = (item.matchedFile.size / (1024 * 1024)).toFixed(2);
                     const isVideo = item.matchedFile.type.startsWith('video/') || item.mediaType === 'video' || item.mediaType === 'reel';
-                    const objUrl = URL.createObjectURL(item.matchedFile);
+                    const objUrl = getLocalPreviewObjectUrl(item.matchedFile);
 
                     let matchTypeBadge = '';
-                    if (item.matchType === 'path_exact') matchTypeBadge = `<span class="text-[9px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.2 rounded font-mono">Khớp đường dẫn</span>`;
-                    else if (item.matchType === 'path_match') matchTypeBadge = `<span class="text-[9px] bg-cyan-500/20 text-cyan-300 px-1.5 py-0.2 rounded font-mono">Khớp đường dẫn con</span>`;
+                    if (item.matchType === 'exact') matchTypeBadge = `<span class="text-[9px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.2 rounded font-mono">Chuẩn 100%</span>`;
+                    else if (item.matchType === 'extension_variant') matchTypeBadge = `<span class="text-[9px] bg-cyan-500/20 text-cyan-300 px-1.5 py-0.2 rounded font-mono">Khác đuôi</span>`;
+                    else if (item.matchType === 'slug_match') matchTypeBadge = `<span class="text-[9px] bg-indigo-500/20 text-indigo-300 px-1.5 py-0.2 rounded font-mono">Khớp Slug</span>`;
                     else if (item.manuallyAssigned) matchTypeBadge = `<span class="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.2 rounded font-mono">Đã gán tay</span>`;
 
                     statusHtml = `
@@ -4149,8 +4409,8 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                                     <i class="fa-solid fa-xmark"></i>
                                 </button>
                             </div>
-                            <div class="text-[10px] text-slate-300 font-mono truncate max-w-[240px]" title="${escapeHtml(getDisplayedLocalDiskPath(item.matchedFile))}">
-                                💾 ${escapeHtml(getDisplayedLocalDiskPath(item.matchedFile))} <span class="text-slate-500">(${sizeMb}MB)</span>
+                            <div class="text-[10px] text-slate-300 font-mono truncate max-w-[240px]" title="${escapeHtml(item.matchedFile.name)}">
+                                💾 ${escapeHtml(item.matchedFile.name)} <span class="text-slate-500">(${sizeMb}MB)</span>
                             </div>
                         </div>
                     `;
@@ -4163,7 +4423,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                         `;
                     } else {
                         previewHtml = `
-                            <img src="${objUrl}" onclick="openMediaLightbox('photo', '${objUrl}', '${escapeHtml(item.matchedFile.name)}')" class="w-9 h-9 object-cover rounded-lg border border-slate-700 mx-auto cursor-pointer hover:scale-110 transition-transform shadow" title="Click để phóng to">
+                            <img src="${objUrl}" loading="lazy" decoding="async" onclick="openMediaLightbox('photo', '${objUrl}', '${escapeHtml(item.matchedFile.name)}')" class="w-9 h-9 object-cover rounded-lg border border-slate-700 mx-auto cursor-pointer hover:scale-110 transition-transform shadow" title="Click để phóng to">
                         `;
                     }
                 } else {
@@ -4172,9 +4432,9 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     if (item.fuzzyCandidate) {
                         suggestionBox = `
                             <div class="bg-amber-950/40 border border-amber-500/30 rounded-lg p-1.5 mt-1 flex items-center justify-between gap-1.5 text-[10px]">
-                                <div class="truncate text-amber-200" title="Gợi ý: ${escapeHtml(getDisplayedLocalDiskPath(item.fuzzyCandidate))}">
+                                <div class="truncate text-amber-200" title="Gợi ý: ${escapeHtml(item.fuzzyCandidate.name)}">
                                     <i class="fa-solid fa-lightbulb text-amber-400 mr-0.5"></i>
-                                    Gợi ý: <strong>${escapeHtml(getDisplayedLocalDiskPath(item.fuzzyCandidate))}</strong> (${item.fuzzyScore}%)
+                                    Gợi ý: <strong>${escapeHtml(item.fuzzyCandidate.name)}</strong> (${item.fuzzyScore}%)
                                 </div>
                                 <button type="button" onclick="acceptFuzzyCandidate(${idx})" class="bg-amber-600 hover:bg-amber-500 text-white font-bold px-2 py-0.5 rounded text-[10px] shrink-0 transition">
                                     ✓ Khớp ngay
@@ -4228,10 +4488,10 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                         <td class="p-2.5">${typeBadge}</td>
                         <td class="p-2.5">
                             <div class="flex items-center gap-1.5">
-                                <span class="font-mono text-cyan-300 font-bold text-xs truncate max-w-[180px]" title="${escapeHtml(item.filePathReq || 'Không có')}">
-                                    ${escapeHtml(item.filePathReq || '--')}
+                                <span class="font-mono text-cyan-300 font-bold text-xs truncate max-w-[140px]" title="${escapeHtml(isVideoOrReelImportItem(item) ? (item.filePathReq || item.fileNameReq || 'Không có') : (item.fileNameReq || 'Không có'))}">
+                                    ${escapeHtml(isVideoOrReelImportItem(item) ? (item.filePathReq || item.fileNameReq || '--') : (item.fileNameReq || '--'))}
                                 </span>
-                                <button type="button" onclick="promptEditRequestedFilePath(${idx})" class="text-slate-500 hover:text-amber-400 text-[10px]" title="Sửa đường dẫn file cần tìm">
+                                <button type="button" onclick="promptEditRequestedFileName(${idx})" class="text-slate-500 hover:text-amber-400 text-[10px]" title="Sửa tên file cần tìm">
                                     <i class="fa-solid fa-pen"></i>
                                 </button>
                             </div>
@@ -4244,7 +4504,12 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                         <td class="p-2.5 text-center">${previewHtml}</td>
                     </tr>
                 `;
-            }).join('');
+                }).join('');
+                if (html) tbody.insertAdjacentHTML('beforeend', html);
+                renderedCount += chunkIndexes.length;
+                if (renderedCount < displayedIndexes.length) scheduleIdleWork(renderNextChunk);
+            };
+            renderNextChunk();
         }
 
         function updateFilterCounters(total, missing, matched, fuzzy, text) {
@@ -4305,7 +4570,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
             renderLocalExcelPreviewTable();
             renderUnassignedDrawer();
-            showToast(`Đã khớp đường dẫn "${getDisplayedLocalDiskPath(item.matchedFile)}" cho dòng #${item.rowIdx}!`, 'success');
+            showToast(`Đã khớp file "${item.matchedFile.name}" cho dòng #${item.rowIdx}!`, 'success');
         }
 
         /**
@@ -4342,23 +4607,30 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         }
 
         /**
-         * 5. Sửa đường dẫn file cần tìm trực tiếp
+         * 5. Sửa tên file cần tìm (fileNameReq) trực tiếp
          */
-        function promptEditRequestedFilePath(idx) {
+        async function promptEditRequestedFileName(idx) {
             const item = stagedMatchedLibraryPosts[idx];
             if (!item) return;
 
-            const current = item.filePathReq || '';
-            const newPath = prompt(`Nhập đường dẫn file trên máy tính cho dòng #${item.rowIdx}:`, current);
+            const current = isVideoOrReelImportItem(item) ? (item.filePathReq || item.fileNameReq || '') : (item.fileNameReq || '');
+            const newName = prompt(`Nhập tên file trên máy tính cho dòng #${item.rowIdx}:`, current);
 
-            if (newPath !== null) {
-                const cleaned = String(newPath).trim();
-                item.filePathReq = cleaned;
+            if (newName !== null) {
+                const cleaned = cleanExtractFilename(newName);
+                item.fileNameReq = cleaned;
+                item.filePathReq = String(newName).trim();
                 item.manuallyAssigned = false;
                 item.matchedFile = null;
 
                 // Tái đối soát cho dòng này
-                const evalRes = evaluateFileMatch(cleaned, loadedLocalFilesList);
+                const matchRevision = localDiskFilesRevision;
+                const index = await buildLocalDiskMatchIndex();
+                if (!index || matchRevision !== localDiskFilesRevision) return;
+                const evalRes = isVideoOrReelImportItem(item)
+                    ? evaluateExactVideoPathMatch(item.filePathReq, index)
+                    : await evaluateFileMatchWithIndex(cleaned, index, () => matchRevision === localDiskFilesRevision);
+                if (!evalRes || matchRevision !== localDiskFilesRevision) return;
                 item.matchedFile = evalRes.matchedFile;
                 item.matchType = evalRes.matchType;
                 item.fuzzyCandidate = evalRes.suggestion;
@@ -4368,9 +4640,9 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 renderUnassignedDrawer();
 
                 if (item.matchedFile) {
-                    showToast(`✓ Đã tìm thấy và khớp đường dẫn "${getDisplayedLocalDiskPath(item.matchedFile)}"!`, 'success');
+                    showToast(`✓ Đã tìm thấy và khớp file "${item.matchedFile.name}"!`, 'success');
                 } else {
-                    showToast(`Đã cập nhật đường dẫn cần tìm: "${cleaned}". Vẫn chưa thấy file trong các tệp đã nạp.`, 'warning');
+                    showToast(`Đã cập nhật tên cần tìm: "${cleaned}". Vẫn chưa thấy file trong các tệp đã nạp.`, 'warning');
                 }
             }
         }
@@ -4401,8 +4673,8 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 "STT DÒNG": m.rowIdx,
                 "THƯ MỤC KHO": m.folderName,
                 "LOẠI MEDIA": m.mediaType,
-                "ĐƯỜNG DẪN FILE ĐANG THIẾU": m.filePathReq,
-                "GỢI Ý ĐƯỜNG DẪN": m.fuzzyCandidate ? getDisplayedLocalDiskPath(m.fuzzyCandidate) : "Không tìm thấy đường dẫn gần giống",
+                "TÊN FILE ĐANG THIẾU": isVideoOrReelImportItem(m) ? (m.filePathReq || m.fileNameReq) : m.fileNameReq,
+                "GỢI Ý TƯƠNG ĐỒNG": m.fuzzyCandidate ? m.fuzzyCandidate.name : "Không tìm thấy file gần giống",
                 "ĐỘ KHỚP (%)": m.fuzzyScore || 0,
                 "NỘI DUNG CAPTION": m.content
             }));
@@ -4429,12 +4701,14 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         }
 
         function closeUnassignedPickerModal() {
+            unassignedPickerGeneration++;
             document.getElementById('unassigned-picker-modal').classList.add('hidden');
             currentTargetRowForPicker = null;
         }
 
         function renderUnassignedPickerList() {
             const grid = document.getElementById('unassigned-picker-grid');
+            const generation = ++unassignedPickerGeneration;
             const searchVal = (document.getElementById('unassigned-picker-search')?.value || '').toLowerCase().trim();
             const unassigned = getUnassignedDiskFiles();
 
@@ -4442,7 +4716,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
             let filtered = unassigned;
             if (searchVal) {
-                filtered = filtered.filter(f => getDisplayedLocalDiskPath(f).toLowerCase().includes(searchVal));
+                filtered = filtered.filter(f => getLocalFilePathForMatch(f).toLowerCase().includes(searchVal));
             }
 
             if (!filtered.length) {
@@ -4450,27 +4724,37 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 return;
             }
 
-            grid.innerHTML = filtered.map(f => {
-                const fileIndex = loadedLocalFilesList.indexOf(f);
+            grid.innerHTML = '';
+            const fileIndexByObject = new Map(loadedLocalFilesList.map((file, index) => [file, index]));
+            let renderedCount = 0;
+            const renderNextChunk = () => {
+                if (generation !== unassignedPickerGeneration) return;
+                const chunk = filtered.slice(renderedCount, renderedCount + 60);
+                const html = chunk.map(f => {
                 const isVideo = f.type.startsWith('video/');
-                const objUrl = URL.createObjectURL(f);
+                const objUrl = getLocalPreviewObjectUrl(f);
                 const sizeMb = (f.size / (1024 * 1024)).toFixed(2);
-                const displayPath = getDisplayedLocalDiskPath(f);
+                const localPath = getLocalFilePathForMatch(f);
 
                 return `
-                    <div onclick="selectUnassignedFileForRow(${fileIndex})" class="p-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-cyan-500 cursor-pointer transition flex flex-col justify-between group shadow">
+                    <div onclick="selectUnassignedFileForRow(${fileIndexByObject.get(f)})" class="p-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-cyan-500 cursor-pointer transition flex flex-col justify-between group shadow">
                         <div class="relative aspect-video rounded-lg overflow-hidden bg-slate-950 flex items-center justify-center mb-1.5">
                             ${isVideo ? `
                                 <div class="text-rose-400 text-xl"><i class="fa-solid fa-circle-play"></i></div>
                             ` : `
-                                <img src="${objUrl}" class="w-full h-full object-cover">
+                                <img src="${objUrl}" loading="lazy" decoding="async" class="w-full h-full object-cover">
                             `}
                         </div>
-                        <div class="text-[10px] text-slate-200 font-bold font-mono truncate" title="${escapeHtml(displayPath)}">${escapeHtml(displayPath)}</div>
+                        <div class="text-[10px] text-slate-200 font-bold font-mono truncate" title="${escapeHtml(localPath)}">${escapeHtml(localPath)}</div>
                         <div class="text-[9px] text-slate-500">${sizeMb} MB · Click để gán</div>
                     </div>
                 `;
-            }).join('');
+                }).join('');
+                if (html) grid.insertAdjacentHTML('beforeend', html);
+                renderedCount += chunk.length;
+                if (renderedCount < filtered.length) scheduleIdleWork(renderNextChunk);
+            };
+            renderNextChunk();
         }
 
         function selectUnassignedFileForRow(fileIndex) {
@@ -4483,6 +4767,10 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             }
 
             const item = stagedMatchedLibraryPosts[currentTargetRowForPicker];
+            if (isVideoOrReelImportItem(item) && !localFileMatchesExactPath(targetFile, item.filePathReq || item.fileNameReq)) {
+                showToast('Video/Reel chỉ nhận tệp có đường dẫn trùng chính xác với Excel. Hãy sửa đường dẫn cần tìm rồi chọn lại.', 'warning');
+                return;
+            }
             item.matchedFile = targetFile;
             item.manuallyAssigned = true;
             item.matchType = 'manual_assigned';
@@ -4491,7 +4779,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             closeUnassignedPickerModal();
             renderLocalExcelPreviewTable();
             renderUnassignedDrawer();
-            showToast(`✓ Đã gán tệp "${getDisplayedLocalDiskPath(targetFile)}" cho dòng #${item.rowIdx}!`, 'success');
+            showToast(`✓ Đã gán tệp "${targetFile.name}" cho dòng #${item.rowIdx}!`, 'success');
         }
 
         function handleRowDragOver(e, rowIdx) {
@@ -4522,24 +4810,32 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         function assignSingleMatchedFile(index, file) {
             if (!file || !stagedMatchedLibraryPosts[index]) return;
 
-            const pathKey = getLocalDiskFilePathKey(file);
-            let storedFile = pathKey ? localDiskFilesMap.get(pathKey) : null;
-            if (!storedFile && loadedLocalFilesList.includes(file)) storedFile = file;
-            if (!storedFile) {
+            const item = stagedMatchedLibraryPosts[index];
+            if (isVideoOrReelImportItem(item) && !localFileMatchesExactPath(file, item.filePathReq || item.fileNameReq)) {
+                showToast('Video/Reel chỉ nhận tệp có đường dẫn trùng chính xác với Excel. Hãy chọn đúng đường dẫn hoặc sửa tên cần tìm.', 'warning');
+                return;
+            }
+
+            const clean = cleanExtractFilename(file.name);
+            const nameKey = normalizeLocalFilePathForMatch(getLocalFilePathForMatch(file)) || clean.toLowerCase();
+
+            if (!localDiskFilesMap.has(nameKey)) {
                 loadedLocalFilesList.push(file);
-                storedFile = file;
-                if (pathKey) localDiskFilesMap.set(pathKey, file);
+                localDiskFilesMap.set(nameKey, file);
+                localDiskFilesRevision++;
+                localDiskMatchIndex = null;
+                localDiskMatchIndexRevision = -1;
                 document.getElementById('local-disk-files-stat').innerText = `${loadedLocalFilesList.length} tệp đã nạp`;
             }
 
-            stagedMatchedLibraryPosts[index].matchedFile = storedFile;
-            stagedMatchedLibraryPosts[index].manuallyAssigned = true;
-            stagedMatchedLibraryPosts[index].matchType = 'manual_assigned';
-            stagedMatchedLibraryPosts[index].fuzzyCandidate = null;
+            item.matchedFile = file;
+            item.manuallyAssigned = true;
+            item.matchType = 'manual_assigned';
+            item.fuzzyCandidate = null;
 
             renderLocalExcelPreviewTable();
             renderUnassignedDrawer();
-            showToast(`✓ Đã nạp và gán file "${getDisplayedLocalDiskPath(storedFile)}" cho dòng #${stagedMatchedLibraryPosts[index].rowIdx}!`, 'success');
+            showToast(`✓ Đã nạp và gán file "${file.name}" cho dòng #${item.rowIdx}!`, 'success');
         }
 
         function toggleUnassignedDrawer() {
@@ -4560,6 +4856,8 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
         function renderUnassignedDrawer() {
             const grid = document.getElementById('unassigned-drawer-grid');
+            const body = document.getElementById('unassigned-drawer-body');
+            const generation = ++unassignedDrawerGeneration;
             const countBadge = document.getElementById('unassigned-drawer-count');
             const unassignedStat = document.getElementById('local-disk-unassigned-stat');
             const unassigned = getUnassignedDiskFiles();
@@ -4567,30 +4865,41 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             if (countBadge) countBadge.innerText = unassigned.length;
             if (unassignedStat) unassignedStat.innerText = `${unassigned.length} chưa gán`;
             if (!grid) return;
+            if (body && body.classList.contains('hidden')) return;
 
             if (!unassigned.length) {
                 grid.innerHTML = `<div class="col-span-full text-center text-slate-500 py-3 text-xs">Toàn bộ tệp đã nạp đều đã được gán vào bài viết.</div>`;
                 return;
             }
 
-            grid.innerHTML = unassigned.map(f => {
+            grid.innerHTML = '';
+            let renderedCount = 0;
+            const renderNextChunk = () => {
+                if (generation !== unassignedDrawerGeneration || (body && body.classList.contains('hidden'))) return;
+                const chunk = unassigned.slice(renderedCount, renderedCount + 60);
+                const html = chunk.map(f => {
                 const isVideo = f.type.startsWith('video/');
-                const objUrl = URL.createObjectURL(f);
+                const objUrl = getLocalPreviewObjectUrl(f);
                 const sizeMb = (f.size / (1024 * 1024)).toFixed(2);
 
                 return `
                     <div class="p-1.5 rounded-lg bg-slate-900 border border-slate-800 flex flex-col justify-between gap-1 shadow-sm">
                         <div class="relative aspect-video rounded overflow-hidden bg-slate-950 flex items-center justify-center">
-                            ${isVideo ? `<i class="fa-solid fa-film text-rose-400 text-sm"></i>` : `<img src="${objUrl}" class="w-full h-full object-cover">`}
+                            ${isVideo ? `<i class="fa-solid fa-film text-rose-400 text-sm"></i>` : `<img src="${objUrl}" loading="lazy" decoding="async" class="w-full h-full object-cover">`}
                         </div>
-                        <div class="text-[10px] font-mono text-slate-200 truncate" title="${escapeHtml(getDisplayedLocalDiskPath(f))}">${escapeHtml(getDisplayedLocalDiskPath(f))}</div>
+                        <div class="text-[10px] font-mono text-slate-200 truncate" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</div>
                         <div class="flex items-center justify-between text-[9px] text-slate-400">
                             <span>${sizeMb}MB</span>
                             <button type="button" onclick="openMediaLightbox('${isVideo ? 'video' : 'photo'}', '${objUrl}', '${escapeHtml(f.name)}')" class="text-cyan-400 hover:underline">Xem</button>
                         </div>
                     </div>
                 `;
-            }).join('');
+                }).join('');
+                if (html) grid.insertAdjacentHTML('beforeend', html);
+                renderedCount += chunk.length;
+                if (renderedCount < unassigned.length) scheduleIdleWork(renderNextChunk);
+            };
+            renderNextChunk();
         }
 
         function openMediaLightbox(type, mediaUrl, fileName = '') {
@@ -4656,7 +4965,11 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             let countFailed = 0;
             let firstFailure = '';
             const totalToImport = stagedMatchedLibraryPosts.length;
-            const updateImportProgress = (processed, note = '') => {
+            let lastProgressPaintAt = 0;
+            const updateImportProgress = (processed, note = '', force = false) => {
+                const now = performance.now();
+                if (!force && now - lastProgressPaintAt < 120) return;
+                lastProgressPaintAt = now;
                 const progressNote = note || (useDirectLocalFiles
                     ? 'đang giữ tệp trực tiếp trong bộ nhớ phiên'
                     : uploadLocalMediaToGitHub
@@ -4666,109 +4979,161 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 btnConfirm.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${progressLabel} ${countAdded}/${totalToImport} bài · đã xử lý ${processed}/${totalToImport} · ${progressNote}`;
             };
 
+            const folderIdsByName = new Map(libraryFolders.map(folder => [String(folder.name || '').toLowerCase(), folder.id]));
+            const newFoldersPendingSave = [];
+            const persistentPostsPendingSave = [];
+            let foldersNeedSave = false;
+            let stopAfterCheckpointFailure = false;
+
+            const rollbackUncommittedPosts = async posts => {
+                if (!posts.length) return;
+                const ids = new Set(posts.map(post => post.id));
+                postLibrary = postLibrary.filter(post => !ids.has(post.id));
+                countAdded = Math.max(0, countAdded - posts.length);
+                countFailed += posts.length;
+                for (const post of posts) {
+                    if (post.localFileId && !post.sessionOnly) await deleteMediaBlobFromIDB(post.localFileId);
+                }
+            };
+
+            const flushImportCheckpoint = async () => {
+                if (!foldersNeedSave && !persistentPostsPendingSave.length) return true;
+                const pendingPosts = persistentPostsPendingSave.slice();
+                try {
+                    if (foldersNeedSave) {
+                        saveFoldersToStorage();
+                        foldersNeedSave = false;
+                        newFoldersPendingSave.length = 0;
+                    }
+                    if (pendingPosts.length) savePostLibraryToStorage();
+                    persistentPostsPendingSave.length = 0;
+                    return true;
+                } catch (error) {
+                    if (pendingPosts.length) {
+                        await rollbackUncommittedPosts(pendingPosts);
+                        persistentPostsPendingSave.length = 0;
+                    }
+                    if (foldersNeedSave) {
+                        const uncommittedFolderIds = new Set(newFoldersPendingSave.map(folder => folder.id));
+                        libraryFolders = libraryFolders.filter(folder => !uncommittedFolderIds.has(folder.id));
+                        foldersNeedSave = false;
+                        newFoldersPendingSave.length = 0;
+                    }
+                    if (!firstFailure) firstFailure = error.message || String(error);
+                    if (!pendingPosts.length) countFailed++;
+                    updateImportProgress(countAdded + countSkipped + countFailed, 'đã dừng vì không lưu được checkpoint: ' + (error.message || 'lỗi bộ nhớ'), true);
+                    stopAfterCheckpointFailure = true;
+                    return false;
+                }
+            };
+
             if (uploadLocalMediaToGitHub && mediaSync && typeof mediaSync.beginBatch === 'function') mediaSync.beginBatch();
             try {
                 for (let index = 0; index < stagedMatchedLibraryPosts.length; index++) {
-                const item = stagedMatchedLibraryPosts[index];
-                updateImportProgress(index, uploadLocalMediaToGitHub
-                    ? `đang tải bài ${index + 1}/${totalToImport} lên GitHub`
-                    : `đang nhập bài ${index + 1}/${totalToImport}`);
-                let actualType = item.mediaType;
-                let actualFile = item.matchedFile;
+                    const item = stagedMatchedLibraryPosts[index];
+                    updateImportProgress(index, uploadLocalMediaToGitHub
+                        ? `đang tải bài ${index + 1}/${totalToImport} lên GitHub`
+                        : `đang nhập bài ${index + 1}/${totalToImport}`);
+                    let actualType = item.mediaType;
+                    const actualFile = item.matchedFile;
 
-                if (actualType !== 'post' && !actualFile) {
-                    if (strategy === 'convert_text') {
-                        actualType = 'post';
-                        countConverted++;
-                    } else {
-                        countSkipped++;
-                        updateImportProgress(index + 1, 'đã bỏ qua bài thiếu file; tiếp tục xử lý');
-                        continue;
-                    }
-                }
-
-                let targetFolderId = defaultFolderId;
-                if (item.folderName) {
-                    const matchedFolder = libraryFolders.find(f => f.name.toLowerCase() === item.folderName.toLowerCase());
-                    if (matchedFolder) {
-                        targetFolderId = matchedFolder.id;
-                    } else if (autoCreateFolders) {
-                        targetFolderId = addNewCustomFolder(item.folderName);
-                    }
-                }
-
-                const postLocalId = 'lib_local_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
-                let localFileId = null;
-                let remoteMediaPath = '';
-
-                if (actualFile) {
-                    localFileId = 'blob_' + postLocalId;
-                    try {
-                        if (useDirectLocalFiles) {
-                            sessionOnlyMediaFiles.set(localFileId, actualFile);
-                        } else if (uploadLocalMediaToGitHub) {
-                            const uploaded = await mediaSync.upload(actualFile, postLocalId, note => updateImportProgress(index, note));
-                            remoteMediaPath = uploaded.path;
-                        } else if (!await saveMediaBlobToIDB(localFileId, actualFile, actualFile.name)) {
-                            throw new Error('Không thể lưu bản cục bộ của file vào IndexedDB.');
+                    if (actualType !== 'post' && !actualFile) {
+                        if (strategy === 'convert_text') {
+                            actualType = 'post';
+                            countConverted++;
+                        } else {
+                            countSkipped++;
+                            updateImportProgress(index + 1, 'đã bỏ qua bài thiếu file; tiếp tục xử lý');
+                            if ((index + 1) % 25 === 0) await yieldToMainThread();
+                            continue;
                         }
-                    } catch (error) {
-                        countFailed++;
-                        if (!firstFailure) firstFailure = error.message || String(error);
-                        updateImportProgress(index + 1, 'file lỗi; tiếp tục xử lý bài kế tiếp');
-                        continue;
                     }
-                }
 
-                const sessionOnlyPost = useDirectLocalFiles && !!actualFile;
-                postLibrary.unshift({
-                    id: postLocalId,
-                    folderId: targetFolderId,
-                    mediaType: actualType || 'photo',
-                    mediaSource: actualFile ? 'local_disk' : 'online_url',
-                    sessionOnly: sessionOnlyPost,
-                    localFileId: localFileId,
-                    remoteMediaPath: remoteMediaPath,
-                    localFileName: actualFile ? actualFile.name : '',
-                    localFileMimeType: actualFile ? actualFile.type : '',
-                    localFileSize: actualFile ? actualFile.size : 0,
-                    videoTitle: item.videoTitle || '',
-                    content: item.content,
-                    mediaPath: '',
-                    createdAt: new Date().toLocaleString('vi-VN')
-                });
-
-                if (!sessionOnlyPost) {
-                    try {
-                        savePostLibraryToStorage();
-                    } catch (error) {
-                        postLibrary.shift();
-                        if (localFileId && !useDirectLocalFiles) await deleteMediaBlobFromIDB(localFileId);
-                        throw error;
+                    let targetFolderId = defaultFolderId;
+                    if (item.folderName) {
+                        const folderKey = item.folderName.toLowerCase();
+                        const matchedFolderId = folderIdsByName.get(folderKey);
+                        if (matchedFolderId) {
+                            targetFolderId = matchedFolderId;
+                        } else if (autoCreateFolders) {
+                            const newFolder = {
+                                id: 'folder_' + Date.now() + '_' + Math.random().toString(36).substring(2,5),
+                                name: item.folderName,
+                                color: 'teal'
+                            };
+                            libraryFolders.push(newFolder);
+                            newFoldersPendingSave.push(newFolder);
+                            folderIdsByName.set(folderKey, newFolder.id);
+                            foldersNeedSave = true;
+                            targetFolderId = newFolder.id;
+                        }
                     }
-                }
-                countAdded++;
-                updateImportProgress(index + 1);
-                if (uploadLocalMediaToGitHub && index < totalToImport - 1) {
-                    await new Promise(resolve => setTimeout(resolve, 350));
-                }
+
+                    const postLocalId = 'lib_local_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
+                    let localFileId = null;
+                    let remoteMediaPath = '';
+
+                    if (actualFile) {
+                        localFileId = 'blob_' + postLocalId;
+                        try {
+                            if (useDirectLocalFiles) {
+                                sessionOnlyMediaFiles.set(localFileId, actualFile);
+                            } else if (uploadLocalMediaToGitHub) {
+                                const uploaded = await mediaSync.upload(actualFile, postLocalId, note => updateImportProgress(index, note));
+                                remoteMediaPath = uploaded.path;
+                            } else if (!await saveMediaBlobToIDB(localFileId, actualFile, actualFile.name)) {
+                                throw new Error('Không thể lưu bản cục bộ của file vào IndexedDB.');
+                            }
+                        } catch (error) {
+                            countFailed++;
+                            if (!firstFailure) firstFailure = error.message || String(error);
+                            updateImportProgress(index + 1, 'file lỗi; tiếp tục xử lý bài kế tiếp');
+                            if ((index + 1) % 25 === 0) await yieldToMainThread();
+                            continue;
+                        }
+                    }
+
+                    const sessionOnlyPost = useDirectLocalFiles && !!actualFile;
+                    const importedPost = {
+                        id: postLocalId,
+                        folderId: targetFolderId,
+                        mediaType: actualType || 'photo',
+                        mediaSource: actualFile ? 'local_disk' : 'online_url',
+                        sessionOnly: sessionOnlyPost,
+                        localFileId: localFileId,
+                        remoteMediaPath: remoteMediaPath,
+                        localFileName: actualFile ? actualFile.name : '',
+                        localFileMimeType: actualFile ? actualFile.type : '',
+                        localFileSize: actualFile ? actualFile.size : 0,
+                        videoTitle: item.videoTitle || '',
+                        content: item.content,
+                        mediaPath: '',
+                        createdAt: new Date().toLocaleString('vi-VN')
+                    };
+                    postLibrary.unshift(importedPost);
+
+                    if (!sessionOnlyPost) {
+                        persistentPostsPendingSave.push(importedPost);
+                    }
+                    countAdded++;
+                    if (persistentPostsPendingSave.length >= 25 && !await flushImportCheckpoint()) break;
+                    updateImportProgress(index + 1);
+                    if ((index + 1) % 25 === 0) await yieldToMainThread();
+                    if (uploadLocalMediaToGitHub && index < totalToImport - 1) {
+                        await new Promise(resolve => setTimeout(resolve, 350));
+                    }
                 }
             } catch (error) {
                 countFailed++;
                 if (!firstFailure) firstFailure = error.message || String(error);
                 console.error('Excel import stopped:', error);
-                updateImportProgress(countAdded + countSkipped + countFailed, 'đã dừng do lỗi lưu kho hoặc xử lý: ' + (error.message || 'lỗi không xác định'));
+                updateImportProgress(countAdded + countSkipped + countFailed, 'đã dừng do lỗi lưu kho hoặc xử lý: ' + (error.message || 'lỗi không xác định'), true);
             } finally {
                 if (uploadLocalMediaToGitHub && mediaSync && typeof mediaSync.endBatch === 'function') mediaSync.endBatch();
             }
 
-            // Session-only media is excluded by savePostLibraryToStorage; keep post text metadata persisted.
-            try {
-                savePostLibraryToStorage();
-            } catch (error) {
-                countFailed++;
-                if (!firstFailure) firstFailure = error.message || String(error);
-            }
+            // Persist successful partial work even when a later row failed or the import was interrupted.
+            if (!stopAfterCheckpointFailure && !await flushImportCheckpoint()) stopAfterCheckpointFailure = true;
             closeLocalExcelImportModal();
             renderLibraryFolderTabs();
             renderPostLibraryTable();
@@ -5778,9 +6143,25 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 );
                 if (!quotaExceeded) throw error;
 
-                const storageError = new Error('Dung lượng dữ liệu ứng dụng trong trình duyệt đã đầy. Metadata GitHub đã được chuyển sang IndexedDB; hãy xuất bản sao lưu trước khi giảm dữ liệu trong Kho.');
-                storageError.name = 'QuotaExceededError';
-                throw storageError;
+                // GitHub Sync keeps a full local snapshot as a convenience backup. It can duplicate
+                // the whole library and fill localStorage, so discard that recoverable copy once,
+                // then retry the real library write before asking the user to remove any posts.
+                let removedBackup = false;
+                try {
+                    if (localStorage.getItem('ghs_backup_v1') !== null) {
+                        localStorage.removeItem('ghs_backup_v1');
+                        removedBackup = true;
+                    }
+                } catch (cleanupError) { console.warn('Không dọn được bản sao lưu GitHub Sync cũ:', cleanupError); }
+
+                try {
+                    localStorage.setItem('fb_post_library_v12', serialized);
+                    if (removedBackup) showToast('Đã dọn bản sao lưu cục bộ cũ của GitHub Sync để giải phóng dung lượng.', 'warning');
+                } catch (retryError) {
+                    const storageError = new Error('Dung lượng lưu trữ trình duyệt đã đầy' + (removedBackup ? ' ngay cả sau khi dọn bản sao lưu cũ' : '') + '. Hãy xuất bản sao lưu rồi xóa bớt bài cũ trong Kho hoặc chọn chế độ dùng trực tiếp.');
+                    storageError.name = 'QuotaExceededError';
+                    throw storageError;
+                }
             }
             updateLibraryBadgeCount();
         }
@@ -7020,13 +7401,16 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         }
 
         function closeLibraryQuickPickerModal() {
+            quickPickerRenderGeneration++;
             document.getElementById('library-quick-picker-modal').classList.add('hidden');
         }
 
         function renderQuickPickerList() {
             const container = document.getElementById('quick-picker-list-container');
+            const generation = ++quickPickerRenderGeneration;
             const searchVal = (document.getElementById('quick-picker-search')?.value || '').toLowerCase();
             const folderFilter = document.getElementById('quick-picker-folder-filter')?.value || 'all';
+            const folderById = new Map(libraryFolders.map(folder => [folder.id, folder]));
 
             let filtered = postLibrary.filter(p => {
                 const matchSearch = (p.content || '').toLowerCase().includes(searchVal);
@@ -7040,14 +7424,19 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 return;
             }
 
-            container.innerHTML = filtered.map(item => {
+            container.innerHTML = '';
+            let renderedCount = 0;
+            const renderNextChunk = () => {
+                if (generation !== quickPickerRenderGeneration) return;
+                const chunk = filtered.slice(renderedCount, renderedCount + 50);
+                const html = chunk.map(item => {
                 const badge = item.mediaType === 'photo' ? '<span class="px-2 py-0.5 bg-blue-500/20 text-blue-300 rounded text-[10px] font-bold">PHOTO</span>' :
                               item.mediaType === 'video' ? '<span class="px-2 py-0.5 bg-rose-500/20 text-rose-300 rounded text-[10px] font-bold">VIDEO</span>' :
                               item.mediaType === 'reel' ? '<span class="px-2 py-0.5 bg-amber-500/20 text-amber-300 rounded text-[10px] font-bold">REEL</span>' :
                               item.mediaType === 'link' ? '<span class="px-2 py-0.5 bg-cyan-500/20 text-cyan-300 rounded text-[10px] font-bold">LINK</span>' :
                               '<span class="px-2 py-0.5 bg-slate-800 text-slate-300 rounded text-[10px]">TEXT</span>';
 
-                const folderObj = libraryFolders.find(f => f.id === (item.folderId || 'folder_default'));
+                const folderObj = folderById.get(item.folderId || 'folder_default');
 
                 return `
                     <div class="p-3 bg-slate-900 border border-slate-800 rounded-xl hover:border-teal-500/50 transition flex items-center justify-between gap-3 group">
@@ -7067,7 +7456,12 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                         </button>
                     </div>
                 `;
-            }).join('');
+                }).join('');
+                if (html) container.insertAdjacentHTML('beforeend', html);
+                renderedCount += chunk.length;
+                if (renderedCount < filtered.length) scheduleIdleWork(renderNextChunk);
+            };
+            renderNextChunk();
         }
 
         async function applyLibraryPostToPublisher(postId) {
@@ -7394,7 +7788,6 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         const FB_PERMISSION_ERROR_CODES = [10, 200];
         const FB_RATE_LIMIT_CODES = [4, 17, 32, 613, 80004, 80001, 80002, 341];
         const FB_TRANSIENT_ERROR_CODES = [1, 2, 933];
-        const FB_GRAPH_REQUEST_TIMEOUT_MS = 180000;
 
         function classifyFacebookApiError(errorObj) {
             if (!errorObj) {
@@ -7461,47 +7854,52 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             const maxRetries = config.maxRetries ?? 3;
             const baseDelayMs = config.baseDelayMs ?? 2000;
             const maxDelayMs = config.maxDelayMs ?? 60000;
-            const configuredTimeoutMs = Number(config.timeoutMs);
-            const requestTimeoutMs = Number.isFinite(configuredTimeoutMs) && configuredTimeoutMs > 0
-                ? configuredTimeoutMs
-                : FB_GRAPH_REQUEST_TIMEOUT_MS;
             const onRetryLog = config.onRetryLog || null;
+            const isMediaUpload = typeof FormData !== 'undefined' && options.body instanceof FormData;
+            const requestTimeoutMs = config.timeoutMs ?? (isMediaUpload ? 300000 : 90000);
+            const maxElapsedMs = config.maxElapsedMs ?? (isMediaUpload ? 360000 : 180000);
+            const startedAt = Date.now();
             let lastClassified = null;
 
             for (let attempt = 0; attempt <= maxRetries; attempt++) {
-                let data;
-                let response = null;
-                const controller = new AbortController();
-                const requestTimeout = setTimeout(() => controller.abort(), requestTimeoutMs);
-                try {
-                    response = await fetch(url, Object.assign({}, options, { signal: controller.signal }));
-                    data = await response.json();
-                } catch (networkErr) {
-                    if (controller.signal.aborted) {
+                const remainingMs = maxElapsedMs - (Date.now() - startedAt);
+                if (remainingMs <= 0) {
+                    if (!lastClassified) {
                         lastClassified = {
                             kind: 'timeout', retriable: false, isRealTokenError: false,
-                            label: '⏱️ Facebook quá thời gian chờ',
-                            message: `Facebook không phản hồi trong ${Math.ceil(requestTimeoutMs / 1000)} giây; đã hủy yêu cầu và bỏ qua tác vụ để hàng đợi tiếp tục.`
+                            label: '⏱️ Hết thời gian chờ',
+                            message: `Facebook không hoàn tất yêu cầu trong ${Math.ceil(maxElapsedMs / 1000)} giây; tác vụ đã được giải phóng để hàng đợi tiếp tục.`
                         };
-                        const timeoutError = new Error(lastClassified.message);
-                        timeoutError.name = 'TimeoutError';
-                        timeoutError.fbClassified = lastClassified;
-                        timeoutError.isTimeout = true;
-                        // Không tự gửi lại: Facebook có thể đã nhận bài trước khi phản hồi bị treo.
-                        throw timeoutError;
                     }
-                    lastClassified = { kind: 'network', retriable: true, isRealTokenError: false, label: '🌐 Lỗi kết nối mạng', message: 'Mất kết nối tạm thời tới Facebook — hệ thống sẽ tự thử lại.', rawMessage: networkErr.message };
-                    if (attempt < maxRetries) {
-                        const retryDelayMs = Math.min(maxDelayMs, baseDelayMs * Math.pow(2, attempt));
+                    break;
+                }
+                let data;
+                let response = null;
+                try {
+                    const attemptTimeoutMs = Math.min(requestTimeoutMs, remainingMs);
+                    const responseData = await fetchWithTimeout(url, options, attemptTimeoutMs, async apiResponse => ({
+                        response: apiResponse,
+                        data: await apiResponse.json()
+                    }),
+                        `Facebook không phản hồi trong ${Math.ceil(attemptTimeoutMs / 1000)} giây.`);
+                    response = responseData.response;
+                    data = responseData.data;
+                } catch (networkErr) {
+                    const timedOut = networkErr && networkErr.name === 'TimeoutError';
+                    lastClassified = {
+                        kind: timedOut ? 'timeout' : 'network', retriable: true, isRealTokenError: false,
+                        label: timedOut ? '⏱️ Facebook phản hồi quá chậm' : '🌐 Lỗi kết nối mạng',
+                        message: timedOut ? networkErr.message : 'Mất kết nối tạm thời tới Facebook — hệ thống sẽ tự thử lại.',
+                        rawMessage: networkErr && networkErr.message
+                    };
+                    const timeLeftAfterFailure = maxElapsedMs - (Date.now() - startedAt);
+                    if (attempt < maxRetries && timeLeftAfterFailure > 0) {
+                        const retryDelayMs = Math.min(maxDelayMs, baseDelayMs * Math.pow(2, attempt), timeLeftAfterFailure);
                         if (onRetryLog) onRetryLog(lastClassified, attempt + 1, maxRetries, retryDelayMs);
                         await new Promise(r => setTimeout(r, retryDelayMs));
                         continue;
                     }
-                    const e = new Error(lastClassified.message);
-                    e.fbClassified = lastClassified;
-                    throw e;
-                } finally {
-                    clearTimeout(requestTimeout);
+                    break;
                 }
 
                 if (!data.error) return data;
@@ -7512,6 +7910,9 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 if (classified.retriable && attempt < maxRetries) {
                     let retryDelayMs = Math.min(maxDelayMs, baseDelayMs * Math.pow(2, attempt));
                     if (classified.kind === 'rate_limit') retryDelayMs = getFacebookRetryDelayFromHeaders(response?.headers, retryDelayMs);
+                    const timeLeftAfterResponse = maxElapsedMs - (Date.now() - startedAt);
+                    if (timeLeftAfterResponse <= 0) break;
+                    retryDelayMs = Math.min(retryDelayMs, timeLeftAfterResponse);
                     if (onRetryLog) onRetryLog(classified, attempt + 1, maxRetries, retryDelayMs);
                     await new Promise(r => setTimeout(r, retryDelayMs));
                     continue;
@@ -7520,6 +7921,15 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 const e = new Error(classified.message || data.error.message);
                 e.fbClassified = classified;
                 throw e;
+            }
+            const elapsedMs = Date.now() - startedAt;
+            const timedOutAtTaskLimit = elapsedMs >= maxElapsedMs;
+            if (timedOutAtTaskLimit && (!lastClassified || lastClassified.kind !== 'timeout')) {
+                lastClassified = {
+                    kind: 'timeout', retriable: false, isRealTokenError: false,
+                    label: '⏱️ Hết thời gian chờ',
+                    message: `Facebook không hoàn tất yêu cầu trong ${Math.ceil(maxElapsedMs / 1000)} giây; tác vụ đã được giải phóng để hàng đợi tiếp tục.`
+                };
             }
             const e = new Error(lastClassified ? lastClassified.message : 'Lỗi không xác định sau nhiều lần thử lại.');
             e.fbClassified = lastClassified;
@@ -8982,7 +9392,12 @@ Hãy trả về định dạng JSON thuần túy theo mảng các chuỗi bài v
         }
 
         function closePostLibraryModal() {
+            libraryRenderGeneration++;
             document.getElementById('post-library-modal').classList.add('hidden');
+        }
+
+        function getSelectedLibraryPostIds() {
+            return filteredLibraryPostIds.filter(id => selectedLibraryPostIds.has(id));
         }
 
         function isLibraryPostVisibleInCurrentFilters(item) {
@@ -9005,7 +9420,7 @@ Hãy trả về định dạng JSON thuần túy theo mảng các chuỗi bài v
                 return;
             }
 
-            const selectedIds = new Set([...document.querySelectorAll('.library-post-checkbox:checked')].map(cb => cb.value));
+            const selectedIds = new Set(getSelectedLibraryPostIds());
             const shuffledItems = visiblePositions.map(index => postLibrary[index]);
             for (let i = shuffledItems.length - 1; i > 0; i--) {
                 const j = Math.floor(Math.random() * (i + 1));
@@ -9015,7 +9430,6 @@ Hãy trả về định dạng JSON thuần túy theo mảng các chuỗi bài v
             visiblePositions.forEach((position, index) => { postLibrary[position] = shuffledItems[index]; });
             savePostLibraryToStorage();
             renderPostLibraryTable();
-            document.querySelectorAll('.library-post-checkbox').forEach(cb => { cb.checked = selectedIds.has(cb.value); });
             updateLibrarySelectionCount();
             showToast(`Đã xáo ngẫu nhiên ${visiblePositions.length} bài đang hiển thị trong Kho.`, 'success');
         }
@@ -9040,19 +9454,36 @@ Hãy trả về định dạng JSON thuần túy theo mảng các chuỗi bài v
         function renderPostLibraryTable() {
             const tbody = document.getElementById('post-library-table-body');
             const targetPagesList = document.getElementById('library-target-pages-list');
+            const generation = ++libraryRenderGeneration;
             const filtered = postLibrary.filter(isLibraryPostVisibleInCurrentFilters);
+            const sourceFilter = document.getElementById('lib-source-filter')?.value || 'all';
+            const scopeKey = [selectedActiveFolderId, selectedLibraryMediaTypeFilter, sourceFilter].join('|');
+            if (scopeKey !== librarySelectionScopeKey) {
+                selectedLibraryPostIds.clear();
+                librarySelectionScopeKey = scopeKey;
+            }
+            filteredLibraryPostIds = filtered.map(item => String(item.id));
+            const filteredIdSet = new Set(filteredLibraryPostIds);
+            selectedLibraryPostIds.forEach(id => { if (!filteredIdSet.has(id)) selectedLibraryPostIds.delete(id); });
+            const folderById = new Map(libraryFolders.map(folder => [folder.id, folder]));
 
             if (!filtered.length) {
                 tbody.innerHTML = '<tr><td colspan="6" class="p-8 text-center text-slate-500">Thư mục này chưa có bài viết nào phù hợp.</td></tr>';
             } else {
-                tbody.innerHTML = filtered.map((item, idx) => {
+                tbody.innerHTML = '';
+                let renderedCount = 0;
+                const renderNextChunk = () => {
+                    if (generation !== libraryRenderGeneration) return;
+                    const chunk = filtered.slice(renderedCount, renderedCount + 40);
+                    const html = chunk.map((item, offset) => {
+                    const idx = renderedCount + offset;
                     const badge = item.mediaType === 'photo' ? '<span class="px-2 py-0.5 bg-blue-500/20 text-blue-300 rounded font-bold text-[10px]">PHOTO</span>' :
                                   item.mediaType === 'video' ? '<span class="px-2 py-0.5 bg-rose-500/20 text-rose-300 rounded font-bold text-[10px]">VIDEO</span>' :
                                   item.mediaType === 'reel' ? '<span class="px-2 py-0.5 bg-amber-500/20 text-amber-300 rounded font-bold text-[10px]">REEL</span>' :
                                   item.mediaType === 'link' ? '<span class="px-2 py-0.5 bg-cyan-500/20 text-cyan-300 rounded font-bold text-[10px]">LINK</span>' :
                                   '<span class="px-2 py-0.5 bg-slate-800 text-slate-300 rounded text-[10px]">TEXT</span>';
 
-                    const folderObj = libraryFolders.find(f => f.id === (item.folderId || 'folder_default'));
+                    const folderObj = folderById.get(item.folderId || 'folder_default');
 
                     let sourceBadge = '';
                     if (item.mediaSource === 'local_disk') {
@@ -9091,7 +9522,7 @@ Hãy trả về định dạng JSON thuần túy theo mảng các chuỗi bài v
                         <tr class="hover:bg-slate-900 transition">
                             <td class="p-2.5 text-center font-bold text-slate-500">${idx + 1}</td>
                             <td class="p-2.5 text-center">
-                                <input type="checkbox" value="${item.id}" onchange="updateLibrarySelectionCount()" class="library-post-checkbox accent-teal-500 w-4 h-4 rounded cursor-pointer">
+                                <input type="checkbox" value="${item.id}" ${selectedLibraryPostIds.has(String(item.id)) ? 'checked' : ''} onchange="setLibraryPostSelected(this.value, this.checked)" class="library-post-checkbox accent-teal-500 w-4 h-4 rounded cursor-pointer">
                             </td>
                             <td class="p-2.5">
                                 <div class="font-bold text-white max-w-xs truncate" title="${escapeHtml(item.content)}">${escapeHtml(item.content)}</div>
@@ -9112,7 +9543,12 @@ Hãy trả về định dạng JSON thuần túy theo mảng các chuỗi bài v
                             </td>
                         </tr>
                     `;
-                }).join('');
+                    }).join('');
+                    if (html) tbody.insertAdjacentHTML('beforeend', html);
+                    renderedCount += chunk.length;
+                    if (renderedCount < filtered.length) scheduleIdleWork(renderNextChunk);
+                };
+                renderNextChunk();
             }
 
             if (targetPagesList) {
@@ -9130,14 +9566,28 @@ Hãy trả về định dạng JSON thuần túy theo mảng các chuỗi bài v
         }
 
         function toggleSelectAllLibrary(master) {
-            document.querySelectorAll('.library-post-checkbox').forEach(cb => cb.checked = master.checked);
+            if (master.checked) filteredLibraryPostIds.forEach(id => selectedLibraryPostIds.add(id));
+            else filteredLibraryPostIds.forEach(id => selectedLibraryPostIds.delete(id));
+            document.querySelectorAll('.library-post-checkbox').forEach(cb => { cb.checked = master.checked; });
+            updateLibrarySelectionCount();
+        }
+
+        function setLibraryPostSelected(postId, checked) {
+            const id = String(postId);
+            if (checked) selectedLibraryPostIds.add(id);
+            else selectedLibraryPostIds.delete(id);
             updateLibrarySelectionCount();
         }
 
         function updateLibrarySelectionCount() {
-            const selected = document.querySelectorAll('.library-post-checkbox:checked').length;
+            const selected = selectedLibraryPostIds.size;
             const countLabel = document.getElementById('library-selected-count');
             if (countLabel) countLabel.innerText = `(${selected} chọn)`;
+            const master = document.getElementById('select-all-library');
+            if (master) {
+                master.checked = filteredLibraryPostIds.length > 0 && selected === filteredLibraryPostIds.length;
+                master.indeterminate = selected > 0 && selected < filteredLibraryPostIds.length;
+            }
         }
 
         function selectAllLibraryPages(checked) {
@@ -9360,18 +9810,20 @@ Hãy trả về định dạng JSON thuần túy theo mảng các chuỗi bài v
         }
 
         async function deleteSelectedLibraryPosts() {
-            const selectedIds = [...document.querySelectorAll('.library-post-checkbox:checked')].map(cb => cb.value);
+            const selectedIds = getSelectedLibraryPostIds();
             if (!selectedIds.length) return;
 
             showConfirmDialog('Xóa nhiều bài viết Kho', `Bạn có chắc chắn muốn xóa ${selectedIds.length} bài viết đã chọn?`, async () => {
+                const selectedIdSet = new Set(selectedIds);
+                const postsById = new Map(postLibrary.map(post => [String(post.id), post]));
                 for (let id of selectedIds) {
-                    const item = postLibrary.find(p => p.id === id);
+                    const item = postsById.get(String(id));
                     if (item && item.sessionOnly && item.localFileId) sessionOnlyMediaFiles.delete(String(item.localFileId));
                     if (item && item.localFileId && !item.sessionOnly) {
                         await deleteMediaBlobFromIDB(item.localFileId);
                     }
                 }
-                postLibrary = postLibrary.filter(p => !selectedIds.includes(p.id));
+                postLibrary = postLibrary.filter(p => !selectedIdSet.has(String(p.id)));
                 savePostLibraryToStorage();
                 renderPostLibraryTable();
                 renderLibraryFolderTabs();
@@ -9380,7 +9832,7 @@ Hãy trả về định dạng JSON thuần túy theo mảng các chuỗi bài v
         }
 
         function useSelectedLibraryPostsForPublish(mode) {
-            const selectedIds = [...document.querySelectorAll('.library-post-checkbox:checked')].map(cb => cb.value);
+            const selectedIds = getSelectedLibraryPostIds();
             if (!selectedIds.length) {
                 showToast('Vui lòng chọn ít nhất 1 bài viết trong Kho!', 'warning');
                 return;
@@ -9395,7 +9847,7 @@ Hãy trả về định dạng JSON thuần túy theo mảng các chuỗi bài v
         }
 
         function generateMatrixScheduleFromLibrary(mode = 'sequential') {
-            const selectedIds = [...document.querySelectorAll('.library-post-checkbox:checked')].map(cb => cb.value);
+            const selectedIds = getSelectedLibraryPostIds();
             const items = postLibrary.filter(p => selectedIds.includes(p.id));
 
 
