@@ -3381,13 +3381,32 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 .toLowerCase();
         }
 
+        function getComparableLocalFilePath(rawPath) {
+            return normalizeLocalFilePathForMatch(rawPath)
+                .replace(/^[a-z]:\//, '')
+                .replace(/^\/+/, '')
+                .replace(/^(?:\.\/)+/, '');
+        }
+
         function getLocalFilePathForMatch(file) {
             return String(file?.webkitRelativePath || file?.name || '').trim();
         }
 
         function localFileMatchesExactPath(file, requestedPath) {
-            const requestedKey = normalizeLocalFilePathForMatch(requestedPath);
-            return !!requestedKey && requestedKey === normalizeLocalFilePathForMatch(getLocalFilePathForMatch(file));
+            const requestedKey = getComparableLocalFilePath(requestedPath);
+            if (!requestedKey) return false;
+            const files = loadedLocalFilesList.includes(file) ? loadedLocalFilesList : [...loadedLocalFilesList, file];
+            const matchingFiles = files.filter(candidate => {
+                const localKey = getComparableLocalFilePath(getLocalFilePathForMatch(candidate));
+                if (!localKey) return false;
+                if (requestedKey === localKey) return true;
+                if (requestedKey.includes('/') && localKey.includes('/')) {
+                    return requestedKey.endsWith('/' + localKey) || localKey.endsWith('/' + requestedKey);
+                }
+                return requestedKey.split('/').pop() === localKey.split('/').pop();
+            });
+            return matchingFiles.length === 1 &&
+                getComparableLocalFilePath(getLocalFilePathForMatch(matchingFiles[0])) === getComparableLocalFilePath(getLocalFilePathForMatch(file));
         }
 
         function isVideoOrReelImportItem(item) {
@@ -3399,9 +3418,38 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         function evaluateExactVideoPathMatch(requestedPath, index) {
             const pathKey = normalizeLocalFilePathForMatch(requestedPath);
             const entry = pathKey && index?.exactPath?.get(pathKey);
-            return entry
-                ? { matchedFile: entry.file, matchType: 'exact', suggestion: null, score: 1.0 }
-                : { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+            if (entry) return { matchedFile: entry.file, matchType: 'exact', suggestion: null, score: 1.0 };
+
+            const comparablePath = getComparableLocalFilePath(requestedPath);
+            if (!comparablePath || !index) return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+            const requestParts = comparablePath.split('/').filter(Boolean);
+            if (requestParts.length > 1) {
+                for (let start = 0; start < requestParts.length - 1; start++) {
+                    const suffix = requestParts.slice(start).join('/');
+                    const candidates = index.pathSuffixes.get(suffix);
+                    if (!candidates) continue;
+                    if (candidates.size === 1) {
+                        return { matchedFile: candidates.values().next().value.file, matchType: 'exact', suggestion: null, score: 1.0 };
+                    }
+                    return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+                }
+
+                const bareName = requestParts[requestParts.length - 1];
+                const bareCandidates = index.barePathFiles.get(bareName);
+                if (bareCandidates && bareCandidates.size === 1) {
+                    return { matchedFile: bareCandidates.values().next().value.file, matchType: 'exact', suggestion: null, score: 1.0 };
+                }
+            } else {
+                const candidates = index.pathSuffixes.get(comparablePath);
+                if (candidates && candidates.size === 1) {
+                    return { matchedFile: candidates.values().next().value.file, matchType: 'exact', suggestion: null, score: 1.0 };
+                }
+                const basenameCandidates = index.filesByBasename.get(comparablePath);
+                if (basenameCandidates && basenameCandidates.size === 1) {
+                    return { matchedFile: basenameCandidates.values().next().value.file, matchType: 'exact', suggestion: null, score: 1.0 };
+                }
+            }
+            return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
         }
 
         function getFileBaseName(filename) {
@@ -3536,6 +3584,9 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             const entries = [];
             const exact = new Map();
             const exactPath = new Map();
+            const pathSuffixes = new Map();
+            const barePathFiles = new Map();
+            const filesByBasename = new Map();
             const base = new Map();
             const slug = new Map();
             for (let index = 0; index < loadedLocalFilesList.length; index++) {
@@ -3551,13 +3602,29 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 if (!exact.has(nameLower)) exact.set(nameLower, entry);
                 const localPath = normalizeLocalFilePathForMatch(getLocalFilePathForMatch(file));
                 if (localPath && !exactPath.has(localPath)) exactPath.set(localPath, entry);
+                const comparablePath = getComparableLocalFilePath(getLocalFilePathForMatch(file));
+                const pathParts = comparablePath.split('/').filter(Boolean);
+                const basename = pathParts[pathParts.length - 1] || '';
+                if (basename) {
+                    if (!filesByBasename.has(basename)) filesByBasename.set(basename, new Set());
+                    filesByBasename.get(basename).add(entry);
+                }
+                for (let start = 0; start < pathParts.length - 1; start++) {
+                    const suffix = pathParts.slice(start).join('/');
+                    if (!pathSuffixes.has(suffix)) pathSuffixes.set(suffix, new Set());
+                    pathSuffixes.get(suffix).add(entry);
+                }
+                if (pathParts.length === 1) {
+                    if (!barePathFiles.has(pathParts[0])) barePathFiles.set(pathParts[0], new Set());
+                    barePathFiles.get(pathParts[0]).add(entry);
+                }
                 if (!base.has(baseName)) base.set(baseName, entry);
                 if (!slug.has(simplified)) slug.set(simplified, entry);
                 if (index > 0 && index % 400 === 0) await yieldToMainThread();
                 if (revision !== localDiskFilesRevision) return null;
             }
 
-            const index = { entries, exact, exactPath, base, slug };
+            const index = { entries, exact, exactPath, pathSuffixes, barePathFiles, filesByBasename, base, slug };
             localDiskMatchIndex = index;
             localDiskMatchIndexRevision = revision;
             return index;
