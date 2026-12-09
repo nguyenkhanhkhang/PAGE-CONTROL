@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Quản lý Page & Reel · Kho bài viết</title>
+    <title>Fanpage Control Center · V14.5 Pro Smart Disk Auto-Match & Matrix Publisher</title>
     <!-- Tailwind CSS CDN -->
     <!--
   ===== GITHUB SYNC – ĐỒNG BỘ MỖI KHI CÓ THAY ĐỔI (localStorage) =====
@@ -930,25 +930,6 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
             color: #22d3ee !important;
             font-weight: 700;
         }
-
-        /* Compact workflow: Page batches, Reel library, import, and progress. */
-        #pages-main-table thead th:nth-child(n+3):nth-child(-n+8),
-        #pages-main-table thead th:nth-child(n+10),
-        #pages-table-body td:nth-child(n+3):nth-child(-n+8),
-        #pages-table-body td:nth-child(n+10) { display: none; }
-        #bulk-delete-bar > button[onclick="deleteSelectedPages()"] { display: none !important; }
-        #publisher-mode-switch,
-        #publisher-type-buttons .pub-type-btn:not(#pub-type-reel),
-        #publisher-bulk-timing-box,
-        #publisher-video-title-wrap,
-        #publisher-custom-content,
-        #publisher-media-wrap,
-        #publisher-preview-panel,
-        #library-matrix-panel { display: none !important; }
-        #publisher-modal #pub-multi-library-container { max-height: 34vh; }
-        @media (max-width: 640px) {
-            #page-management .overflow-x-auto { max-height: calc(100vh - 300px); }
-        }
     </style>
 </head>
 <body class="p-3 md:p-6 text-slate-100">
@@ -1028,9 +1009,9 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                         <div>
                             <div class="flex items-center gap-2 flex-wrap">
                                 <h3 class="text-base md:text-lg font-bold text-white">Import Kho Bài Viết PHOTO & VIDEO Từ Ổ Đĩa Máy Tính Qua Excel</h3>
-                                <span class="bg-cyan-500/20 text-cyan-300 text-[10px] font-mono px-2.5 py-0.5 rounded-full border border-cyan-500/30 font-bold">V14.6 Path-Based Auto-Match</span>
+                                <span class="bg-cyan-500/20 text-cyan-300 text-[10px] font-mono px-2.5 py-0.5 rounded-full border border-cyan-500/30 font-bold">V14.5 Smart Fuzzy Auto-Match Engine</span>
                             </div>
-                            <p class="text-xs text-slate-400 mt-0.5">Ghép bài viết với media theo đường dẫn thư mục trong Excel, không tự ghép chỉ theo tên file; có thể chọn tải media lên GitHub Sync hoặc chỉ lưu trên máy này.</p>
+                            <p class="text-xs text-slate-400 mt-0.5">Tự động nhận diện file, ghép với bài viết; có thể chọn tải media lên GitHub Sync hoặc chỉ lưu trên máy này.</p>
                         </div>
                     </div>
                     <button onclick="closeLocalExcelImportModal()" class="text-slate-400 hover:text-white p-2 text-xl"><i class="fa-solid fa-xmark"></i></button>
@@ -1061,7 +1042,7 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                                 <i class="fa-solid fa-file-arrow-up text-base"></i>
                             </div>
                             <div class="text-slate-200 font-bold text-xs" id="excel-file-name-label">Click hoặc Kéo thả File Excel bài viết vào đây</div>
-                            <div class="text-[10px] text-slate-400 mt-0.5">Hỗ trợ .XLSX, .XLS; dùng đường dẫn tương đối bên trong thư mục media đã chọn.</div>
+                            <div class="text-[10px] text-slate-400 mt-0.5">Hỗ trợ .XLSX, .XLS (Tự động tách bỏ đường dẫn C:\ D:\)</div>
                         </div>
 
                         <div class="flex items-center justify-between text-[11px] pt-1 border-t border-slate-800/80">
@@ -1107,7 +1088,7 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                                 <input type="file" id="local-files-picker" multiple accept="image/*,video/*" onchange="handleLocalMultiFilesSelect(event)" class="hidden">
                             </div>
                             
-                            <div class="text-[10px] text-slate-400">Hãy chọn cả thư mục media để giữ đường dẫn con; file chỉ được tự ghép khi đường dẫn khớp.</div>
+                            <div class="text-[10px] text-slate-400">Tự động đối chiếu chuẩn Unicode Tiếng Việt & phần mở rộng (.jpg, .jpeg, .png, .mp4, .mov...)!</div>
                         </div>
 
                         <div class="flex items-center justify-between text-[11px] pt-1 border-t border-slate-800/80">
@@ -1189,7 +1170,7 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                         <div class="flex items-center gap-2">
                             <div class="relative w-44">
                                 <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 text-[10px]"></i>
-                                <input type="text" id="matrix-table-search" oninput="renderLocalExcelPreviewTable()" placeholder="Lọc theo đường dẫn..." class="w-full bg-slate-900 border border-slate-800 rounded-lg pl-7 pr-2 py-1 text-[11px] text-slate-200 focus:outline-none focus:border-cyan-500">
+                                <input type="text" id="matrix-table-search" oninput="renderLocalExcelPreviewTable()" placeholder="Lọc theo tên file..." class="w-full bg-slate-900 border border-slate-800 rounded-lg pl-7 pr-2 py-1 text-[11px] text-slate-200 focus:outline-none focus:border-cyan-500">
                             </div>
                             <label class="flex items-center text-[11px] text-slate-300 cursor-pointer">
                                 <input type="checkbox" id="chk-auto-create-folders" class="accent-teal-500 w-3.5 h-3.5 rounded mr-1.5" checked>
@@ -1207,7 +1188,7 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                                     <th class="p-2.5 w-10 text-center">STT</th>
                                     <th class="p-2.5 min-w-[120px]">Thư Mục Kho</th>
                                     <th class="p-2.5 min-w-[75px]">Loại</th>
-                                    <th class="p-2.5 min-w-[220px]">Đường Dẫn File Trên Ổ Đĩa</th>
+                                    <th class="p-2.5 min-w-[170px]">Tên File Trên Ổ Đĩa</th>
                                     <th class="p-2.5 min-w-[240px]">Nội Dung Caption (Spintax)</th>
                                     <th class="p-2.5 min-w-[260px]">Trạng Thái Khớp Tệp & Giải Pháp</th>
                                     <th class="p-2.5 text-center min-w-[90px]">Xem Trước</th>
@@ -1304,53 +1285,154 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
     </div>
 
     <div class="max-w-[1700px] mx-auto">
-        <!-- Main navigation: five retained work areas -->
-        <div id="app-header" class="glass-panel p-4 md:p-5 rounded-2xl shadow-2xl mb-5">
-            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <!-- Top Navigation & Control Header -->
+        <div class="glass-panel p-4 rounded-2xl shadow-2xl mb-5">
+            <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
                 <div class="flex items-center gap-3.5 min-w-0">
-                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-600 to-teal-500 flex items-center justify-center shrink-0 shadow-lg"><i class="fab fa-facebook-f text-white text-xl"></i></div>
+                    <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-600 border border-blue-400/30 flex items-center justify-center shrink-0 shadow-lg glow-blue">
+                        <i class="fab fa-facebook-f text-white text-2xl"></i>
+                    </div>
                     <div class="min-w-0">
-                        <h1 class="text-xl font-extrabold tracking-tight text-white">Quản lý Page & Reel</h1>
-                        <p class="text-xs text-slate-400 mt-0.5">Kho bài viết · Đăng Reel · Phân lô Page</p>
+                        <div class="flex items-center gap-2.5 flex-wrap">
+                            <h1 class="text-xl font-extrabold truncate tracking-tight text-white">Fanpage Control Center</h1>
+                            <span class="text-[11px] bg-amber-500/20 text-amber-300 border border-amber-500/40 px-3 py-0.5 rounded-full font-mono font-bold">V14.5 Pro Smart Matrix & Disk Matcher</span>
+                        </div>
+                        <p class="text-xs text-slate-400 truncate mt-0.5">Quản trị Fanpage · Biến động Follower Tuần/Tháng/Năm · Import Bài Viết Photo & Video từ Ổ Đĩa Máy Tính · Multi-Post Bulk Publisher</p>
+                    </div>
+                    <div class="hidden 2xl:flex items-center gap-2 ml-4 bg-slate-950/80 px-3.5 py-1.5 rounded-xl border border-slate-800">
+                        <span class="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <span class="text-xs text-slate-300 font-medium">Auto Cron Queue:</span>
+                        <button id="cron-toggle-btn" onclick="toggleCronEngine()" class="text-xs text-emerald-400 font-bold hover:underline">Hoạt động (5s)</button>
                     </div>
                 </div>
-                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-                    <button onclick="openPostLibraryModal()" class="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl transition flex items-center justify-center gap-2 shadow"><i class="fa-solid fa-folder-open"></i> Kho bài viết <span id="library-badge-count" class="bg-teal-950/80 text-teal-200 text-[10px] px-1.5 py-0.5 rounded-full font-mono">0</span></button>
-                    <button onclick="openReelPublisherModal()" class="bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl transition flex items-center justify-center gap-2 shadow"><i class="fa-solid fa-clapperboard"></i> Đăng ngay Reel</button>
-                    <button onclick="document.getElementById('page-management').scrollIntoView({behavior:'smooth'})" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl transition flex items-center justify-center gap-2 shadow"><i class="fa-solid fa-layer-group"></i> Phân lô Page</button>
-                    <button onclick="openImportModal()" class="bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl transition flex items-center justify-center gap-2 shadow"><i class="fa-solid fa-file-import"></i> Import Page</button>
-                    <button onclick="openProgressEngineModal()" class="bg-slate-800 hover:bg-slate-700 text-cyan-200 text-xs font-bold px-3.5 py-2.5 rounded-xl transition flex items-center justify-center gap-2 border border-cyan-500/30 shadow"><i class="fa-solid fa-list-check"></i> Trạm tiến trình</button>
+
+                <div class="flex items-center gap-2 flex-wrap">
+                    <!-- Advanced Auto-Sync Control Bar -->
+                    <div class="flex items-center gap-1.5 bg-slate-950/90 border border-blue-500/40 p-1 rounded-xl shadow-lg glow-blue">
+                        <button onclick="triggerManualSync()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition flex items-center gap-1.5" title="Đồng bộ ngay tất cả Fanpage">
+                            <i id="sync-icon-spin" class="fa-solid fa-rotate"></i> Sync Ngay
+                        </button>
+                        <div class="flex items-center gap-1 px-1">
+                            <span class="text-[10px] text-slate-400 font-bold uppercase">Chu kỳ Auto:</span>
+                            <select id="auto-sync-cycle-select" onchange="updateAutoSyncCycle()" class="bg-slate-900 border border-slate-800 text-amber-400 font-bold font-mono text-xs rounded-lg px-2 py-1 focus:outline-none cursor-pointer">
+                                <option value="5">5 giây (Siêu tốc)</option>
+                                <option value="10">10 giây</option>
+                                <option value="30">30 giây</option>
+                                <option value="60">1 phút</option>
+                                <option value="300">5 phút</option>
+                                <option value="900">15 phút</option>
+                                <option value="0" selected>Tắt (Thủ công - Mặc định)</option>
+                            </select>
+                        </div>
+                        <div class="flex items-center gap-1 px-1.5 text-[11px] font-mono font-bold text-emerald-400 border-l border-slate-800 min-w-[70px]">
+                            <i id="sync-timer-icon" class="fa-solid fa-clock-slash text-slate-500"></i>
+                            <span id="sync-countdown-label">TẮT</span>
+                        </div>
+                        <button id="toggle-auto-sync-btn" onclick="toggleAutoSyncEngine()" class="px-2 py-1 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 text-xs font-bold rounded-lg transition border border-amber-500/30">
+                            <i class="fa-solid fa-play"></i>
+                        </button>
+                    </div>
+
+                    <button onclick="openFetchPostsModal()" class="bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition flex items-center gap-2 shadow-lg shadow-emerald-950/50 glow-emerald">
+                        <i class="fa-solid fa-cloud-arrow-down text-emerald-200"></i> Tải Bài Viết
+                    </button>
+                    <button onclick="openTokenInspectorModal()" class="bg-slate-800/80 hover:bg-slate-700 text-amber-400 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-700 flex items-center gap-2 shadow">
+                        <i class="fa-solid fa-shield-halved text-amber-400"></i> Kiểm tra Token
+                    </button>
+                    <button onclick="openFollowerAnalyticsModal()" class="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition flex items-center gap-2 shadow-lg shadow-blue-950/50">
+                        <i class="fa-solid fa-chart-line text-blue-200"></i> Thống kê Analytics
+                    </button>
+                    <button onclick="openPostLibraryModal()" class="bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-500 hover:to-cyan-500 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition flex items-center gap-2 shadow-lg shadow-teal-950/50 glow-teal">
+                        <i class="fa-solid fa-folder-open text-teal-200"></i> Kho Photo & Video
+                        <span id="library-badge-count" class="bg-teal-950 text-teal-300 text-[10px] px-2 py-0.5 rounded-full border border-teal-500/30 font-mono">0</span>
+                    </button>
+                    <button onclick="openAiGeneratorModal()" class="bg-gradient-to-r from-purple-600 via-pink-600 to-rose-600 hover:from-purple-500 hover:to-rose-500 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition flex items-center gap-2 shadow-lg shadow-purple-950/50 glow-purple">
+                        <i class="fa-solid fa-wand-magic-sparkles text-pink-200"></i> Gemini AI
+                    </button>
+                    <button onclick="openPublisherModal()" class="bg-gradient-to-r from-orange-600 via-amber-600 to-red-600 hover:from-orange-500 hover:to-red-500 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition flex items-center gap-2 shadow-lg shadow-orange-950/50 glow-orange">
+                        <i class="fa-solid fa-paper-plane"></i> Đăng Bài & Matrix Multi-Post
+                    </button>
+                    <button onclick="openBackupModal()" class="bg-slate-800 hover:bg-slate-700 text-purple-300 text-xs font-semibold px-3 py-2 rounded-xl transition border border-purple-500/30 flex items-center gap-2 shadow">
+                        <i class="fa-solid fa-download text-purple-400"></i> Xuất Backup
+                    </button>
+                    <button onclick="openImportModal()" class="bg-slate-800 hover:bg-slate-700 text-emerald-400 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-700 flex items-center gap-2 shadow">
+                        <i class="fa-solid fa-file-import"></i> Import Page
+                    </button>
+                    <button onclick="openBulkAvatarModal()" class="bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition flex items-center gap-2 shadow-lg shadow-fuchsia-950/40">
+                        <i class="fa-solid fa-image"></i> Đổi Avatar Page
+                    </button>
+                    <button onclick="openAddModal()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition flex items-center gap-2 shadow">
+                        <i class="fa-solid fa-plus"></i> Thêm Page
+                    </button>
                 </div>
             </div>
         </div>
-        <div id="dashboard-summary" class="hidden"></div>
 
-        <!-- Search and batch switcher -->
-        <div class="glass-panel rounded-2xl p-3.5 mb-4 flex flex-col sm:flex-row gap-3 justify-between items-center shadow-lg">
-            <div class="relative w-full sm:flex-1 sm:max-w-xl">
+        <!-- Dashboard Analytics Quick Cards -->
+        <div id="dashboard-summary" class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3 mb-5"></div>
+
+        <!-- Filter & Search Bar -->
+        <div class="glass-panel rounded-2xl p-4 mb-5 flex flex-col xl:flex-row gap-4 justify-between items-center shadow-lg">
+            <div class="relative w-full xl:w-96">
                 <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-                <input id="page-search" oninput="schedulePageRender()" type="text" placeholder="Tìm Page theo tên hoặc ID..." class="w-full bg-slate-950/90 border border-slate-800 rounded-xl pl-9 pr-3.5 py-2.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 transition">
+                <input id="page-search" oninput="renderPages()" type="text" placeholder="Tìm Fanpage theo Tên hoặc ID..."
+                    class="w-full bg-slate-950/90 border border-slate-800 rounded-xl pl-9 pr-3.5 py-2.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 transition">
             </div>
-            <div class="flex items-center gap-2 w-full sm:w-auto">
-                <label for="page-batch-filter" class="text-[11px] font-bold text-indigo-200 shrink-0">Chuyển lô xem:</label>
-                <select id="page-batch-filter" onchange="renderPages()" class="flex-1 sm:min-w-64 bg-slate-950 border border-indigo-500/30 rounded-xl px-3 py-2.5 text-xs text-indigo-100 focus:outline-none"><option value="all">Tất cả các lô</option></select>
+            <div class="flex flex-wrap gap-2.5 w-full xl:w-auto justify-end items-center">
+                <!-- Multi-Period Follower Growth Selector -->
+                <div class="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1">
+                    <span class="text-[10px] text-slate-400 font-bold uppercase"><i class="fa-solid fa-chart-line text-blue-400 mr-1"></i>Xem Biến Động:</span>
+                    <select id="follower-period-select" onchange="renderPages()" class="bg-slate-900 border border-slate-800 text-blue-300 font-bold font-mono text-xs rounded-lg px-2 py-1 focus:outline-none cursor-pointer">
+                        <option value="day" selected>24 Giờ</option>
+                        <option value="week">1 Tuần (7 ngày)</option>
+                        <option value="month">1 Tháng (30 ngày)</option>
+                        <option value="year">1 Năm (365 ngày)</option>
+                    </select>
+                </div>
+
+                <select id="page-batch-filter" onchange="renderPages()" class="bg-slate-950 border border-indigo-500/30 rounded-xl px-3 py-2.5 text-xs text-indigo-200 focus:outline-none">
+                    <option value="all">Lô import: Tất cả</option>
+                </select>
+                <select id="follower-growth-filter" onchange="renderPages()" class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-300 focus:outline-none">
+                    <option value="all">Xu Hướng: Tất cả</option>
+                    <option value="growing">📈 Đang tăng trưởng (> 0)</option>
+                    <option value="declining">📉 Đang sụt giảm (< 0)</option>
+                    <option value="stable">⚖️ Ổn định (= 0)</option>
+                </select>
+
+                <select id="page-status-filter" onchange="renderPages()" class="bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-300 focus:outline-none">
+                    <option value="all">Trạng thái: Tất cả</option>
+                    <option value="online">Đang hoạt động</option>
+                    <option value="error">Lỗi Token Access</option>
+                </select>
+
+                <select id="avatar-change-filter" onchange="renderPages()" class="bg-slate-950 border border-fuchsia-500/30 rounded-xl px-3.5 py-2.5 text-xs text-fuchsia-200 focus:outline-none">
+                    <option value="all">Avatar: Tất cả</option>
+                    <option value="pending">Chưa đổi</option>
+                    <option value="changed">Đã đổi</option>
+                    <option value="unrecorded">Chưa ghi nhận</option>
+                </select>
+
+                <select id="page-sort" onchange="renderPages()" class="bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-300 focus:outline-none">
+                    <option value="name">Sắp xếp: Tên Page A-Z</option>
+                    <option value="followers-desc">Follower giảm dần ↓</option>
+                    <option value="growth-desc">Tăng trưởng Follower cao nhất 🔥</option>
+                    <option value="likes-today-desc">Likes Bài Viết Hôm Nay</option>
+                    <option value="likes-month-desc">Likes Bài Viết Tháng Này</option>
+                </select>
+                <button onclick="openCommentTemplatesModal()" class="bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-semibold px-3.5 py-2.5 rounded-xl transition border border-slate-700 flex items-center gap-2 shadow">
+                    <i class="fa-solid fa-comments"></i> Mẫu Auto-Reply
+                </button>
             </div>
         </div>
 
         <!-- Main Fanpages Table -->
-        <div id="page-management" class="glass-panel rounded-2xl overflow-hidden shadow-2xl">
+        <div class="glass-panel rounded-2xl overflow-hidden shadow-2xl">
             <div class="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-950/60">
                 <div class="flex items-center gap-3">
                     <i class="fa-solid fa-table-list text-blue-400 text-sm"></i>
-                    <span class="text-xs md:text-sm font-bold text-slate-200">Danh sách Page & quản lý lô</span>
+                    <span class="text-xs md:text-sm font-bold text-slate-200">Danh sách Fanpage & Thống Kê Follower Multi-Period</span>
                     <span id="page-count-badge" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">0 Page</span>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-2 rounded-xl border border-blue-500/20 bg-slate-950 px-2.5 py-2" title="Chọn nhanh các Page đầu tiên theo thứ tự đang hiển thị sau khi lọc và sắp xếp">
-                    <label for="page-select-count" class="text-[10px] font-bold text-blue-200">Số Page muốn chọn:</label>
-                    <input id="page-select-count" type="number" min="1" value="1" aria-label="Số lượng Page muốn chọn" class="w-20 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-blue-100 focus:outline-none focus:border-blue-400">
-                    <button type="button" onclick="selectVisiblePagesByCount()" class="bg-blue-700 hover:bg-blue-600 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg transition">Chọn Page</button>
-                    <button type="button" onclick="clearPageSelection()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-semibold px-2.5 py-1.5 rounded-lg transition">Bỏ chọn</button>
                 </div>
 
                 <div id="bulk-delete-bar" class="hidden flex-wrap items-center gap-2.5 bg-slate-950 border border-indigo-500/30 px-3 py-2 rounded-xl animate-fade-in max-w-full">
@@ -1372,16 +1454,16 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                     </button>
                 </div>
 
-                <div class="text-xs text-slate-400 hidden lg:block">Chọn Page để chuyển sang lô khác hoặc đăng Reel.</div>
+                <div class="text-xs text-slate-400 hidden lg:block">Theo dõi Follower (Tuần, Tháng, Năm) & Reaction bài viết tự động</div>
             </div>
             <div class="overflow-x-auto" style="max-height: calc(100vh - 340px);">
-                <table id="pages-main-table" class="w-full text-xs text-left">
+                <table class="w-full text-xs text-left">
                     <thead class="bg-slate-950 text-slate-400 uppercase tracking-wider text-[10px] font-bold sticky top-0 z-10 border-b border-slate-800">
                         <tr>
                             <th class="px-4 py-3.5 w-12 text-center">
                                 <input type="checkbox" id="select-all-pages" onclick="toggleSelectAllPages(this)" title="Chọn tất cả Page" class="accent-blue-500 w-4 h-4 rounded cursor-pointer">
                             </th>
-                            <th class="px-5 py-3.5 min-w-[260px]">Page / lô</th>
+                            <th class="px-5 py-3.5 min-w-[220px]">Fanpage Info</th>
                             <th class="px-4 py-3.5 text-right min-w-[130px]">Followers</th>
                             <th class="px-4 py-3.5 text-right min-w-[160px] text-blue-400" title="Biến động Follower theo chu kỳ chọn">📊 Biến Động Follower</th>
                             <th class="px-4 py-3.5 text-right min-w-[110px] text-rose-400" title="Tổng lượt thích bài viết hôm nay">❤️ Likes Hôm Nay</th>
@@ -1401,7 +1483,7 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                     <i class="fa-solid fa-layer-group text-slate-500 text-2xl"></i>
                 </div>
                 <p class="text-slate-300 text-sm font-medium">Chưa có Fanpage nào trong hệ thống.</p>
-                <p class="text-slate-500 text-xs mt-1">Nhấn "Import Page" ở thanh trên để bắt đầu.</p>
+                <p class="text-slate-500 text-xs mt-1">Nhấn "Thêm Page" hoặc "Import Page" ở thanh trên cùng để kết nối ngay.</p>
             </div>
         </div>
     </div>
@@ -1417,7 +1499,7 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                         </div>
                         <div>
                             <div class="flex items-center gap-2.5">
-                                <h3 class="text-base md:text-lg font-bold text-white">Trạm giám sát tiến trình</h3>
+                                <h3 class="text-base md:text-lg font-bold text-white">Trạm Giám Sát Tiến Trình Đăng Bài Real-Time Pro</h3>
                                 <span id="prog-engine-status-badge" class="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 text-[10px] font-mono font-bold animate-pulse">
                                     ● RUNNING
                                 </span>
@@ -1727,7 +1809,7 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
 
     <!-- PUBLISHER & SMART MATRIX SCHEDULE GENERATOR MODAL -->
     <div id="publisher-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md flex items-center justify-center hidden z-50 p-3 md:p-5">
-        <div class="bg-slate-900 p-5 md:p-6 rounded-2xl shadow-2xl w-full max-w-5xl border border-slate-800 max-h-[96vh] overflow-y-auto animate-fade-in">
+        <div class="bg-slate-900 p-5 md:p-6 rounded-2xl shadow-2xl w-full max-w-6xl border border-slate-800 max-h-[96vh] overflow-y-auto animate-fade-in">
             <div class="flex justify-between items-start mb-4 pb-3 border-b border-slate-800">
                 <div>
                     <div class="flex items-center gap-2.5">
@@ -1736,16 +1818,16 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                         </div>
                         <div>
                             <h3 class="text-sm md:text-base font-bold text-white flex items-center gap-2">
-                                Đăng ngay Reel từ Kho bài viết
+                                Trung Tâm Đăng Bài Tức Thời & Smart Bulk Matrix Publisher
                             </h3>
-                            <p class="text-xs text-slate-400 mt-0.5">Chọn lô Page, chọn Reel trong Kho và phân bổ số lượt đăng theo vòng xoay.</p>
+                            <p class="text-xs text-slate-400 mt-0.5">Cho phép chọn nhiều bài từ Kho để đăng ngay theo vòng xoay hoặc lên lịch ma trận (bài từ Ổ Đĩa & Online)</p>
                         </div>
                     </div>
                 </div>
                 <button onclick="closePublisherModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-lg"></i></button>
             </div>
 
-            <div id="publisher-mode-switch" class="bg-slate-950 p-2 rounded-2xl border border-slate-800 mb-4 flex flex-col sm:flex-row gap-2 justify-between items-center">
+            <div class="bg-slate-950 p-2 rounded-2xl border border-slate-800 mb-4 flex flex-col sm:flex-row gap-2 justify-between items-center">
                 <div class="flex items-center gap-2">
                     <span class="text-xs font-bold text-slate-300 ml-2">Chế độ phát hành:</span>
                     <button onclick="setPublishExecutionMode('now')" id="pub-exec-now-btn" class="px-4 py-2 rounded-xl text-xs font-bold bg-orange-600 text-white transition flex items-center gap-1.5 shadow">
@@ -1760,12 +1842,12 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 text-xs">
                 <!-- Left Input Panel -->
-                <div class="lg:col-span-12 space-y-4">
+                <div class="lg:col-span-6 space-y-4">
                     <div>
                         <label class="block text-slate-300 font-bold mb-1.5">1. Chọn hình thức đăng bài:</label>
-                        <div id="publisher-type-buttons" class="grid grid-cols-1 gap-1.5">
+                        <div class="grid grid-cols-5 gap-1.5">
                             <button onclick="setPublisherType('post')" id="pub-type-post" class="pub-type-btn bg-purple-600 text-white px-2 py-2 rounded-xl font-bold text-[11px] flex flex-col items-center gap-1 transition">
                                 <i class="fa-solid fa-align-left text-sm"></i> Văn Bản
                             </button>
@@ -1804,7 +1886,7 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                     <div class="bg-slate-950 border border-teal-500/30 rounded-2xl p-3.5 space-y-2.5">
                         <div class="flex items-center justify-between border-b border-slate-800 pb-2 flex-wrap gap-y-1.5">
                             <span class="font-bold text-teal-300 flex items-center gap-2 text-xs">
-                                <i class="fa-solid fa-folder-tree text-teal-400"></i> Chọn Reel từ Kho
+                                <i class="fa-solid fa-folder-tree text-teal-400"></i> Nguồn Bài Viết Từ Kho (Chọn Nhiều Bài Để Đăng Ngay / Lên Lịch)
                             </span>
                             <div class="flex items-center gap-2">
                                 <button onclick="toggleSelectAllPublisherLibraryPosts(true)" class="text-[10px] text-teal-400 hover:underline font-semibold">Chọn tất cả</button>
@@ -1828,8 +1910,8 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                             <div class="flex flex-col sm:flex-row sm:items-center gap-2">
                                 <label for="pub-now-library-distribution" class="text-[11px] font-bold text-cyan-200 shrink-0">Phân bổ khi Đăng Ngay:</label>
                                 <select id="pub-now-library-distribution" onchange="updatePublisherNowLibraryDistributionControl()" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 focus:outline-none focus:border-cyan-500">
-                                    
-                                    <option value="rotate" selected>Xoay vòng bài viết qua các Page</option>
+                                    <option value="all">Mỗi Page đăng toàn bộ bài đã chọn</option>
+                                    <option value="rotate">Xoay vòng bài viết qua các Page</option>
                                 </select>
                             </div>
                             <div id="pub-now-library-quantity-wrap" class="hidden mt-2 flex flex-col sm:flex-row sm:items-center gap-2">
@@ -1932,7 +2014,7 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                         <input id="publisher-video-title" type="text" placeholder="Nhập tiêu đề thu hút cho Video / Reel..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none focus:border-orange-500 text-xs">
                     </div>
 
-                    <div id="publisher-custom-content">
+                    <div>
                         <div class="flex items-center justify-between mb-1">
                             <label class="block text-slate-300 font-bold">Nội dung bài viết (Hỗ trợ Spintax `{A|B|C}`):</label>
                             <div class="flex items-center gap-1.5">
@@ -1988,7 +2070,7 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                 </div>
 
                 <!-- Right Simulator Preview Panel -->
-                <div id="publisher-preview-panel" class="hidden lg:col-span-6 space-y-4">
+                <div class="lg:col-span-6 space-y-4">
                     <div class="bg-slate-950 border border-slate-800 rounded-2xl p-4 shadow-inner">
                         <div class="flex items-center justify-between border-b border-slate-800 pb-2 mb-3">
                             <span class="font-bold text-slate-300 text-xs flex items-center gap-2">
@@ -2237,11 +2319,6 @@ button.d{background:#450a0a;color:#fca5a5;grid-column:1/-1}
                     <strong>Tự động phân tách Page Token chuẩn xác:</strong> Nhập User / App Token. Hệ thống sẽ tự gọi API <code class="bg-slate-950 px-1 py-0.5 rounded font-mono text-emerald-300">/me/accounts</code> và lấy danh sách Page.
                 </div>
                 <div>
-                    <label class="block text-slate-300 font-semibold mb-1">Tên BM (ghi chú cố định cho các Page được nhập):</label>
-                    <input id="import-token-bm-name" type="text" maxlength="120" placeholder="Ví dụ: BM Thương hiệu ABC" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none focus:border-emerald-500">
-                    <p class="text-[10px] text-slate-500 mt-1">Tên BM được lưu trên Page khi import và không tự thay đổi khi đồng bộ.</p>
-                </div>
-                <div>
                     <label class="block text-slate-300 font-semibold mb-1">Tên lô Page cho lần import này:</label>
                     <input id="import-token-batch-name" type="text" maxlength="80" placeholder="Ví dụ: Lô Page cửa hàng miền Bắc" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none focus:border-emerald-500">
                     <p class="text-[10px] text-slate-500 mt-1">Các Page được lưu từ lần quét này sẽ cùng thuộc lô.</p>
@@ -2280,33 +2357,15 @@ EAAG..."
             </div>
 
             <div id="import-tab-manual" class="space-y-4 text-xs hidden">
-                <p class="text-xs text-slate-400">Mỗi dòng theo định dạng <code class="bg-slate-950 px-1.5 py-0.5 rounded text-emerald-300 font-mono">Tên Page | Page ID | Token | Tên BM</code>. Cột Tên BM là tùy chọn; nếu bỏ trống, hệ thống dùng Tên BM ở ô bên trên. Có thể tải file Text hoặc Excel.</p>
-                <div>
-                    <label class="block text-slate-300 font-semibold mb-1">Tên BM (ghi chú cố định cho các Page được nhập):</label>
-                    <input id="import-manual-bm-name" type="text" maxlength="120" placeholder="Ví dụ: BM Thương hiệu ABC" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none focus:border-emerald-500">
-                    <p class="text-[10px] text-slate-500 mt-1">Tên BM được lưu trên Page khi import và không tự thay đổi khi đồng bộ. Có thể khai báo riêng ở cột thứ 4 trong danh sách.</p>
-                </div>
+                <p class="text-xs text-slate-400">Định dạng mỗi dòng: <code class="bg-slate-950 px-1.5 py-0.5 rounded text-emerald-300 font-mono">Tên Page | Page ID | Token</code></p>
                 <div>
                     <label class="block text-slate-300 font-semibold mb-1">Tên lô Page cho lần import này:</label>
                     <input id="import-manual-batch-name" type="text" maxlength="80" placeholder="Ví dụ: Lô Page cửa hàng miền Bắc" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-100 focus:outline-none focus:border-emerald-500">
                     <p class="text-[10px] text-slate-500 mt-1">Các Page được lưu từ lần import này sẽ cùng thuộc lô.</p>
                 </div>
-                <div class="rounded-xl border border-slate-700 bg-slate-950/70 p-3">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                            <div class="text-[11px] font-bold text-slate-200"><i class="fa-solid fa-file-arrow-up text-emerald-400 mr-1"></i> Nạp danh sách từ file</div>
-                            <div class="text-[10px] text-slate-500 mt-0.5">Hỗ trợ .TXT, .XLSX, .XLS, .CSV. Excel có thể dùng mẫu Backup Fanpages đã xuất từ ứng dụng.</div>
-                        </div>
-                        <button type="button" onclick="document.getElementById('import-pages-file-input').click()" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 font-semibold px-3 py-2 rounded-lg transition text-[11px] flex items-center gap-2">
-                            <i class="fa-solid fa-folder-open"></i> Chọn file
-                        </button>
-                        <input id="import-pages-file-input" type="file" accept=".txt,.xlsx,.xls,.csv,text/plain,text/csv" onchange="handleImportPagesFile(event)" class="hidden">
-                    </div>
-                    <div id="import-pages-file-status" aria-live="polite" class="text-[10px] text-slate-500 mt-2">Chưa chọn file. Nội dung file sẽ được nạp vào ô bên dưới để xem lại trước khi import.</div>
-                </div>
                 <textarea id="import-pages-data" rows="7"
-                    placeholder="Page Thời Trang | 100000000000001 | EAAB... | BM Thương hiệu ABC
-Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
+                    placeholder="Page Thời Trang | 100000000000001 | EAAB...
+Page Mỹ Phẩm | 100000000000002 | EAAB..."
                     class="w-full bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-slate-100 focus:outline-none focus:border-emerald-500 font-mono text-xs leading-relaxed"></textarea>
                 <div class="flex gap-2.5 pt-2">
                     <button onclick="closeImportModal()" class="w-1/2 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold py-2.5 rounded-xl transition">Đóng</button>
@@ -2407,14 +2466,14 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     </div>
                     <div>
                         <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                            Kho bài viết
+                            Kho Bài Viết Phân Loại PHOTO & VIDEO Pro
                             <span class="bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-[10px] font-mono px-2 py-0.5 rounded-full font-bold">Excel + Tải file trực tiếp</span>
                         </h3>
-                        <p class="text-xs text-slate-400">Thêm, nhập và sắp xếp bài viết trong các thư mục.</p>
+                        <p class="text-xs text-slate-400">Thêm bài viết kèm ảnh/video trực tiếp từ thiết bị hoặc nạp hàng loạt qua Excel · Tự động Spintax & Matrix Publisher.</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-2 flex-wrap">
-                    <button onclick="openMediaCleanupModal()" class="hidden bg-slate-800 hover:bg-amber-700/60 text-amber-200 text-xs font-semibold px-3 py-2 rounded-xl transition border border-amber-500/30 shadow flex items-center gap-1.5" title="Quét blob cục bộ và media GitHub không còn bài tham chiếu">
+                    <button onclick="openMediaCleanupModal()" class="bg-slate-800 hover:bg-amber-700/60 text-amber-200 text-xs font-semibold px-3 py-2 rounded-xl transition border border-amber-500/30 shadow flex items-center gap-1.5" title="Quét blob cục bộ và media GitHub không còn bài tham chiếu">
                         <i class="fa-solid fa-broom text-amber-300"></i> Dọn Dữ Liệu Rác
                     </button>
                     <button onclick="openFolderManageModal()" class="bg-slate-800 hover:bg-slate-700 text-teal-300 text-xs font-semibold px-3 py-2 rounded-xl transition border border-teal-500/30 shadow flex items-center gap-1.5">
@@ -2467,7 +2526,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                             <span id="library-selected-count" class="text-teal-400 font-bold ml-2">(0 chọn)</span>
                         </div>
                         <div class="flex items-center gap-2 flex-wrap">
-                            <button onclick="shuffleLibraryPosts()" class="hidden bg-slate-800 hover:bg-indigo-600 text-indigo-200 text-[11px] font-bold px-3 py-1.5 rounded-xl transition border border-indigo-500/30 flex items-center gap-1.5" title="Xáo ngẫu nhiên thứ tự các bài đang hiển thị">
+                            <button onclick="shuffleLibraryPosts()" class="bg-slate-800 hover:bg-indigo-600 text-indigo-200 text-[11px] font-bold px-3 py-1.5 rounded-xl transition border border-indigo-500/30 flex items-center gap-1.5" title="Xáo ngẫu nhiên thứ tự các bài đang hiển thị">
                                 <i class="fa-solid fa-shuffle"></i> Xáo thứ tự
                             </button>
                             <div class="flex items-center gap-1.5 bg-slate-900 px-2 py-1 rounded-xl border border-slate-800">
@@ -2476,10 +2535,10 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                                     <option value="">📁 Chọn thư mục...</option>
                                 </select>
                             </div>
-                            <button onclick="useSelectedLibraryPostsForPublish('now')" class="hidden bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white font-bold px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 shadow text-[11px] glow-orange">
+                            <button onclick="useSelectedLibraryPostsForPublish('now')" class="bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white font-bold px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 shadow text-[11px] glow-orange">
                                 <i class="fa-solid fa-bolt text-amber-300"></i> Đăng Ngay
                             </button>
-                            <button onclick="useSelectedLibraryPostsForPublish('bulk')" class="hidden bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 shadow text-[11px] glow-purple">
+                            <button onclick="useSelectedLibraryPostsForPublish('bulk')" class="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 shadow text-[11px] glow-purple">
                                 <i class="fa-solid fa-calendar-check text-purple-200"></i> Smart Matrix
                             </button>
                             <button onclick="deleteSelectedLibraryPosts()" class="bg-red-600/80 hover:bg-red-600 text-white px-2.5 py-1.5 rounded-xl transition text-[11px]">
@@ -2505,7 +2564,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     </div>
                 </div>
 
-                <div id="library-matrix-panel" class="hidden lg:col-span-5 space-y-4 bg-slate-950 border border-slate-800 rounded-2xl p-4 shadow-lg">
+                <div class="lg:col-span-5 space-y-4 bg-slate-950 border border-slate-800 rounded-2xl p-4 shadow-lg">
                     <div class="flex items-center gap-2 border-b border-slate-800 pb-2.5">
                         <i class="fa-solid fa-wand-magic-sparkles text-purple-400 text-sm"></i>
                         <span class="font-bold text-white text-xs">Lên Lịch Đăng Ma Trận Bài Viết Hàng Loạt</span>
@@ -2881,7 +2940,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         let bulkAvatarPreviewObjectUrl = '';
         let bulkAvatarRunning = false;
         let bulkAvatarCompleted = false;
-        let publisherType = 'reel';
+        let publisherType = 'post';
         let publishExecutionMode = 'now';
         let mediaSourceMode = 'file';
         let selectedLocalFiles = [];
@@ -2920,7 +2979,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         // --- STAGING FOR LOCAL EXCEL & MEDIA MATCHING (V14.5 PRO UPGRADED) ---
         let localExcelRowsParsed = [];
         let loadedLocalFilesList = []; // Array of actual File objects
-        let localDiskFilesMap = new Map(); // normalized relative path (lower) -> File
+        let localDiskFilesMap = new Map(); // cleanName (lower) -> File
         const sessionOnlyMediaFiles = new Map(); // File references held only in RAM for the current tab; never persisted
         let stagedMatchedLibraryPosts = [];
         let matrixActiveStatusFilter = 'all'; // 'all', 'missing', 'matched', 'fuzzy', 'text'
@@ -3215,46 +3274,13 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         }
 
         // =========================================================================
-        // --- PATH-BASED LOCAL MEDIA MATCHING ---
+        // --- SMART FILENAME NORMALIZATION & ADVANCED FUZZY MATCHING SUITE ---
         // =========================================================================
 
-        /** Chuẩn hóa đường dẫn media; giữ nguyên cấu trúc thư mục để không nhầm các file trùng tên. */
-        function normalizeDiskPath(rawPath) {
-            if (!rawPath) return '';
-            let s = String(rawPath).trim().replace(/^["'`\s]+|["'`\s]+$/g, '').normalize('NFC');
-            s = s.replace(/\\/g, '/').replace(/^[a-z]:/i, '').replace(/^\/+/, '');
-            const parts = [];
-            s.split('/').forEach(part => {
-                const segment = part.trim();
-                if (!segment || segment === '.') return;
-                if (segment === '..') { if (parts.length) parts.pop(); return; }
-                parts.push(segment);
-            });
-            return parts.join('/');
-        }
-
-        function getLocalDiskFilePath(file) {
-            return file ? String(file.webkitRelativePath || file.relativePath || '').trim() : '';
-        }
-
-        function getLocalDiskFilePathKey(file) {
-            return normalizeDiskPath(getLocalDiskFilePath(file)).toLowerCase();
-        }
-
-        function getDisplayedLocalDiskPath(file) {
-            return getLocalDiskFilePath(file) || file?.name || '';
-        }
-
-        function pathsMatchByDirectory(requestedPath, availablePath) {
-            const requested = normalizeDiskPath(requestedPath).toLowerCase().split('/').filter(Boolean);
-            const available = normalizeDiskPath(availablePath).toLowerCase().split('/').filter(Boolean);
-            if (requested.length < 2 || available.length < 2) return false;
-            const shorter = requested.length <= available.length ? requested : available;
-            const longer = requested.length <= available.length ? available : requested;
-            return shorter.every((part, index) => part === longer[longer.length - shorter.length + index]);
-        }
-
-        /** Lấy tên file cuối cùng để dùng cho phần hiển thị hoặc thông tin media, không dùng để tự ghép. */
+        /**
+         * Tách bỏ đường dẫn thư mục (C:\, D:\, /Users/...), loại bỏ dấu ngoặc kép,
+         * chuẩn hóa Unicode NFC tiếng Việt và xóa khoảng trắng thừa.
+         */
         function cleanExtractFilename(rawPath) {
             if (!rawPath) return '';
             let s = String(rawPath).trim();
@@ -3324,33 +3350,58 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             return total > 0 ? (2.0 * intersect) / total : 0;
         }
 
-        /** Tự ghép theo đường dẫn thư mục; gợi ý gần đúng cũng so sánh toàn bộ đường dẫn. */
-        function evaluateFileMatch(requestedRaw, availableFiles, assignedFiles = new Set()) {
+        /**
+         * Thuật toán khớp đa tầng (Multi-tier Matcher):
+         * 1. Khớp chính xác tên file (Exact Case-insensitive)
+         * 2. Khớp cùng tên gốc (Base Name), khác phần mở rộng (.jpg vs .jpeg, .png, .mp4, ...)
+         * 3. Khớp Slug rút gọn
+         * 4. Tìm tệp tương đồng nhất (Fuzzy match suggestion)
+         */
+        function evaluateFileMatch(requestedRaw, availableFiles, assignedFileNames = new Set()) {
             if (!requestedRaw || !availableFiles || !availableFiles.length) {
                 return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
             }
 
-            const cleanReq = normalizeDiskPath(requestedRaw);
-            const requestedSegments = cleanReq.split('/').filter(Boolean);
-            if (requestedSegments.length < 2) return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+            const cleanReq = cleanExtractFilename(requestedRaw);
+            const cleanReqLower = cleanReq.toLowerCase();
+            const reqBaseName = getFileBaseName(cleanReq).toLowerCase();
+            const reqSlug = simplifySlug(cleanReq);
 
-            const candidates = availableFiles.filter(file => !assignedFiles.has(file) && getLocalDiskFilePath(file));
-            const exactMatches = candidates.filter(file => normalizeDiskPath(getLocalDiskFilePath(file)).toLowerCase() === cleanReq.toLowerCase());
-            if (exactMatches.length === 1) return { matchedFile: exactMatches[0], matchType: 'path_exact', suggestion: null, score: 1.0 };
-            if (exactMatches.length > 1) return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+            // Tier 1: Khớp chính xác hoàn hảo
+            for (let f of availableFiles) {
+                const fClean = cleanExtractFilename(f.name);
+                if (fClean.toLowerCase() === cleanReqLower) {
+                    return { matchedFile: f, matchType: 'exact', suggestion: null, score: 1.0 };
+                }
+            }
 
-            const pathMatches = candidates.filter(file => pathsMatchByDirectory(cleanReq, getLocalDiskFilePath(file)));
-            if (pathMatches.length === 1) return { matchedFile: pathMatches[0], matchType: 'path_match', suggestion: null, score: 0.98 };
-            if (pathMatches.length > 1) return { matchedFile: null, matchType: 'none', suggestion: null, score: 0 };
+            // Tier 2: Khớp tên gốc (BaseName) - cùng tên nhưng khác đuôi mở rộng
+            for (let f of availableFiles) {
+                const fBase = getFileBaseName(f.name).toLowerCase();
+                if (fBase === reqBaseName) {
+                    return { matchedFile: f, matchType: 'extension_variant', suggestion: null, score: 0.95 };
+                }
+            }
 
-            // Gợi ý không tự gán; so sánh đường dẫn đầy đủ để thư mục vẫn tham gia tính điểm.
+            // Tier 3: Khớp Slug (bỏ qua dấu gạch dưới, gạch ngang, khoảng trắng, tiếng Việt)
+            for (let f of availableFiles) {
+                const fSlug = simplifySlug(f.name);
+                if (fSlug === reqSlug) {
+                    return { matchedFile: f, matchType: 'slug_match', suggestion: null, score: 0.90 };
+                }
+            }
+
+            // Tier 4: Fuzzy Matching gợi ý tệp tương đồng trong danh sách tệp chưa gán
             let bestCandidate = null;
             let highestScore = 0;
-            for (let f of candidates) {
-                const availablePath = getLocalDiskFilePath(f);
-                if (normalizeDiskPath(availablePath).split('/').filter(Boolean).length < 2) continue;
-                const score = calculateStringSimilarity(cleanReq, normalizeDiskPath(availablePath));
-                if (score > highestScore) { highestScore = score; bestCandidate = f; }
+
+            for (let f of availableFiles) {
+                const fClean = cleanExtractFilename(f.name);
+                const score = calculateStringSimilarity(cleanReq, fClean);
+                if (score > highestScore) {
+                    highestScore = score;
+                    bestCandidate = f;
+                }
             }
 
             if (bestCandidate && highestScore >= 0.55) {
@@ -3597,16 +3648,16 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     "STT": 1,
                     "THƯ MỤC KHO": "🔥 Khuyến Mãi",
                     "LOẠI MEDIA": "photo",
-                    "ĐƯỜNG DẪN FILE TRÊN Ổ ĐĨA": "KhuyenMai/ao_thun_mua_he.jpg",
+                    "TÊN FILE TRÊN Ổ ĐĨA": "ao_thun_mua_he.jpg",
                     "TIÊU ĐỀ VIDEO / REEL": "",
                     "NỘI DUNG CAPTION (SPINTAX & TAG)": "{🔥 Siêu Sale|⚡ Xả Kho Sốc} Mẫu áo thun cao cấp vừa cập bến! Nhanh tay inbox rinh quà @followers",
-                    "GHI CHÚ": "Ảnh chụp thực tế tại shop; chọn thư mục media chứa nhánh KhuyenMai"
+                    "GHI CHÚ": "Ảnh chụp thực tế tại shop (Hỗ trợ cả đường dẫn D:\\Photos\\ao_thun_mua_he.jpg)"
                 },
                 {
                     "STT": 2,
                     "THƯ MỤC KHO": "🎬 Video & Reel",
                     "LOẠI MEDIA": "video",
-                    "ĐƯỜNG DẪN FILE TRÊN Ổ ĐĨA": "Video/clip_review_dam.mp4",
+                    "TÊN FILE TRÊN Ổ ĐĨA": "clip_review_dam.mp4",
                     "TIÊU ĐỀ VIDEO / REEL": "Cận cảnh chất liệu đầm dạ hội 2026",
                     "NỘI DUNG CAPTION (SPINTAX & TAG)": "{Cực phẩm|Đỉnh chóp} đầm dạ hội mùa mới, chất liệu mềm mịn co giãn cực tốt inbox đặt hàng @followers",
                     "GHI CHÚ": "Video ngang 16:9 HD"
@@ -3615,7 +3666,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     "STT": 3,
                     "THƯ MỤC KHO": "🎬 Video & Reel",
                     "LOẠI MEDIA": "reel",
-                    "ĐƯỜNG DẪN FILE TRÊN Ổ ĐĨA": "Reels/reel_viral_bien.mp4",
+                    "TÊN FILE TRÊN Ổ ĐĨA": "reel_viral_bien.mp4",
                     "TIÊU ĐỀ VIDEO / REEL": "Outfit đi biển hot trend",
                     "NỘI DUNG CAPTION (SPINTAX & TAG)": "{Bật mí|Gợi ý} outfit đi biển cực tôn dáng cho các nàng mùa hè này! Thả tim và lưu ngay @followers",
                     "GHI CHÚ": "Video dọc 9:16 dưới 60s"
@@ -3624,7 +3675,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     "STT": 4,
                     "THƯ MỤC KHO": "💡 Chia Sẻ",
                     "LOẠI MEDIA": "post",
-                    "ĐƯỜNG DẪN FILE TRÊN Ổ ĐĨA": "",
+                    "TÊN FILE TRÊN Ổ ĐĨA": "",
                     "TIÊU ĐỀ VIDEO / REEL": "",
                     "NỘI DUNG CAPTION (SPINTAX & TAG)": "{Chúc cả nhà|Chào buổi sáng các bạn} một tuần mới tràn đầy năng lượng và bứt phá doanh số! @followers",
                     "GHI CHÚ": "Bài viết thuần text chào tuần mới"
@@ -3644,10 +3695,10 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
             const guideData = [
                 { "MỤC": "1. LOẠI MEDIA HỢP LỆ", "HƯỚNG DẪN": "Điền một trong các giá trị: photo (hoặc ảnh), video, reel, post (hoặc text)." },
-                { "MỤC": "2. ĐƯỜNG DẪN FILE TRÊN Ổ ĐĨA", "HƯỚNG DẪN": "Điền đường dẫn có cả thư mục và tên file, ví dụ KhuyenMai/Hinh1.jpg hoặc D:\\Anh\\Hinh1.jpg. Chọn thư mục media ở bước 2 để giữ đường dẫn con. Tên file đơn lẻ không được tự ghép." },
+                { "MỤC": "2. TÊN FILE TRÊN Ổ ĐĨA", "HƯỚNG DẪN": "Điền tên file (kèm đuôi .jpg, .png, .mp4, ...) HOẶC đường dẫn đầy đủ như D:\\Anh\\Hinh1.jpg. Hệ thống V14.5 sẽ tự động bóc tách tên file thông minh!" },
                 { "MỤC": "3. THƯ MỤC KHO", "HƯỚNG DẪN": "Tên thư mục để hệ thống tự động phân loại. Nếu thư mục chưa có, hệ thống sẽ tự động tạo mới." },
                 { "MỤC": "4. CÚ PHÁP SPINTAX", "HƯỚNG DẪN": "Sử dụng {Từ 1|Từ 2|Từ 3} để hệ thống tự động đảo câu chống Spam Facebook cực tốt." },
-                { "MỤC": "5. KHỚP THEO ĐƯỜNG DẪN", "HƯỚNG DẪN": "Hệ thống tự ghép theo đường dẫn thư mục và tên file; không ghép tự động theo riêng tên file. Đường dẫn gần giống chỉ hiện thành gợi ý để bạn duyệt." }
+                { "MỤC": "5. NÂNG CẤP V14.5 SMART MATCH", "HƯỚNG DẪN": "Nếu file trên ổ đĩa bị gõ sai đuôi hoặc thiếu ký tự, hệ thống sẽ tự động đề xuất gợi ý khớp (Fuzzy) và cho phép bạn chọn nhanh từ kho tệp đã nạp!" }
             ];
             const wsGuide = XLSX.utils.json_to_sheet(guideData);
             wsGuide['!cols'] = [{ wch: 28 }, { wch: 85 }];
@@ -3751,9 +3802,9 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                         else if (rawType.includes('video') || rawType.includes('clip')) rawType = 'video';
                         else if (rawType.includes('post') || rawType.includes('text') || rawType.includes('chữ')) rawType = 'post';
 
-                        // Giữ nguyên đường dẫn để ghép đúng cả thư mục, không bóc về tên file.
-                        const rawFileCell = String(r["ĐƯỜNG DẪN FILE TRÊN Ổ ĐĨA"] || r["ĐƯỜNG DẪN FILE MEDIA TRÊN Ổ ĐĨA"] || r["FILE PATH"] || r["filePath"] || r["TÊN FILE TRÊN Ổ ĐĨA"] || r["TÊN FILE MEDIA TRÊN Ổ ĐĨA"] || r["fileName"] || r["Tên File"] || "").trim();
-                        const filePathReq = rawFileCell;
+                        // Trích xuất và làm sạch tên file
+                        const rawFileCell = String(r["TÊN FILE TRÊN Ổ ĐĨA"] || r["TÊN FILE MEDIA TRÊN Ổ ĐĨA"] || r["fileName"] || r["Tên File"] || "").trim();
+                        const fileNameReq = cleanExtractFilename(rawFileCell);
 
                         const folderName = String(r["THƯ MỤC KHO"] || r["TÊN THƯ MỤC"] || r["Thư mục"] || "Mặc Định").trim();
                         const videoTitle = String(r["TIÊU ĐỀ VIDEO / REEL"] || r["TIÊU ĐỀ VIDEO"] || r["title"] || "").trim();
@@ -3762,7 +3813,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                             rowIdx: idx + 1,
                             content: content,
                             mediaType: rawType,
-                            filePathReq: filePathReq,
+                            fileNameReq: fileNameReq,
                             folderName: folderName,
                             videoTitle: videoTitle,
                             matchedFile: null,
@@ -3821,11 +3872,14 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         function addLocalDiskFiles(fileList) {
             let countNew = 0;
             fileList.forEach(f => {
-                const pathKey = getLocalDiskFilePathKey(f);
-                if (pathKey ? localDiskFilesMap.has(pathKey) : loadedLocalFilesList.includes(f)) return;
-                loadedLocalFilesList.push(f);
-                if (pathKey) localDiskFilesMap.set(pathKey, f);
-                countNew++;
+                const cleanName = cleanExtractFilename(f.name);
+                const nameKey = cleanName.toLowerCase();
+                
+                if (!localDiskFilesMap.has(nameKey)) {
+                    loadedLocalFilesList.push(f);
+                    localDiskFilesMap.set(nameKey, f);
+                    countNew++;
+                }
             });
 
             document.getElementById('local-disk-files-stat').innerText = `${loadedLocalFilesList.length} tệp đã nạp`;
@@ -3842,16 +3896,16 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 return;
             }
 
-            const assignedFiles = new Set();
+            const assignedFileNames = new Set();
 
             stagedMatchedLibraryPosts = localExcelRowsParsed.map((item, idx) => {
                 // Nếu người dùng đã tự gán file thủ công trước đó thì giữ nguyên
                 if (item.manuallyAssigned && item.matchedFile) {
-                    assignedFiles.add(item.matchedFile);
+                    assignedFileNames.add(cleanExtractFilename(item.matchedFile.name).toLowerCase());
                     return item;
                 }
 
-                if (item.mediaType === 'post' || !item.filePathReq) {
+                if (item.mediaType === 'post' || !item.fileNameReq) {
                     return {
                         ...item,
                         matchedFile: null,
@@ -3861,9 +3915,9 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     };
                 }
 
-                const evalRes = evaluateFileMatch(item.filePathReq, loadedLocalFilesList, assignedFiles);
+                const evalRes = evaluateFileMatch(item.fileNameReq, loadedLocalFilesList, assignedFileNames);
                 if (evalRes.matchedFile) {
-                    assignedFiles.add(evalRes.matchedFile);
+                    assignedFileNames.add(cleanExtractFilename(evalRes.matchedFile.name).toLowerCase());
                 }
 
                 return {
@@ -3880,14 +3934,14 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         }
 
         function getUnassignedDiskFiles() {
-            const assignedFiles = new Set();
+            const assignedNames = new Set();
             stagedMatchedLibraryPosts.forEach(item => {
                 if (item.matchedFile) {
-                    assignedFiles.add(item.matchedFile);
+                    assignedNames.add(cleanExtractFilename(item.matchedFile.name).toLowerCase());
                 }
             });
 
-            return loadedLocalFilesList.filter(f => !assignedFiles.has(f));
+            return loadedLocalFilesList.filter(f => !assignedNames.has(cleanExtractFilename(f.name).toLowerCase()));
         }
 
         function setMatrixStatusFilter(status) {
@@ -3960,7 +4014,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
             if (searchKeyword) {
                 displayedItems = displayedItems.filter(item => 
-                    (item.filePathReq && item.filePathReq.toLowerCase().includes(searchKeyword)) ||
+                    (item.fileNameReq && item.fileNameReq.toLowerCase().includes(searchKeyword)) ||
                     (item.content && item.content.toLowerCase().includes(searchKeyword)) ||
                     (item.folderName && item.folderName.toLowerCase().includes(searchKeyword))
                 );
@@ -3993,8 +4047,9 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     const objUrl = URL.createObjectURL(item.matchedFile);
 
                     let matchTypeBadge = '';
-                    if (item.matchType === 'path_exact') matchTypeBadge = `<span class="text-[9px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.2 rounded font-mono">Khớp đường dẫn</span>`;
-                    else if (item.matchType === 'path_match') matchTypeBadge = `<span class="text-[9px] bg-cyan-500/20 text-cyan-300 px-1.5 py-0.2 rounded font-mono">Khớp đường dẫn con</span>`;
+                    if (item.matchType === 'exact') matchTypeBadge = `<span class="text-[9px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.2 rounded font-mono">Chuẩn 100%</span>`;
+                    else if (item.matchType === 'extension_variant') matchTypeBadge = `<span class="text-[9px] bg-cyan-500/20 text-cyan-300 px-1.5 py-0.2 rounded font-mono">Khác đuôi</span>`;
+                    else if (item.matchType === 'slug_match') matchTypeBadge = `<span class="text-[9px] bg-indigo-500/20 text-indigo-300 px-1.5 py-0.2 rounded font-mono">Khớp Slug</span>`;
                     else if (item.manuallyAssigned) matchTypeBadge = `<span class="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.2 rounded font-mono">Đã gán tay</span>`;
 
                     statusHtml = `
@@ -4008,8 +4063,8 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                                     <i class="fa-solid fa-xmark"></i>
                                 </button>
                             </div>
-                            <div class="text-[10px] text-slate-300 font-mono truncate max-w-[240px]" title="${escapeHtml(getDisplayedLocalDiskPath(item.matchedFile))}">
-                                💾 ${escapeHtml(getDisplayedLocalDiskPath(item.matchedFile))} <span class="text-slate-500">(${sizeMb}MB)</span>
+                            <div class="text-[10px] text-slate-300 font-mono truncate max-w-[240px]" title="${escapeHtml(item.matchedFile.name)}">
+                                💾 ${escapeHtml(item.matchedFile.name)} <span class="text-slate-500">(${sizeMb}MB)</span>
                             </div>
                         </div>
                     `;
@@ -4031,9 +4086,9 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     if (item.fuzzyCandidate) {
                         suggestionBox = `
                             <div class="bg-amber-950/40 border border-amber-500/30 rounded-lg p-1.5 mt-1 flex items-center justify-between gap-1.5 text-[10px]">
-                                <div class="truncate text-amber-200" title="Gợi ý: ${escapeHtml(getDisplayedLocalDiskPath(item.fuzzyCandidate))}">
+                                <div class="truncate text-amber-200" title="Gợi ý: ${escapeHtml(item.fuzzyCandidate.name)}">
                                     <i class="fa-solid fa-lightbulb text-amber-400 mr-0.5"></i>
-                                    Gợi ý: <strong>${escapeHtml(getDisplayedLocalDiskPath(item.fuzzyCandidate))}</strong> (${item.fuzzyScore}%)
+                                    Gợi ý: <strong>${escapeHtml(item.fuzzyCandidate.name)}</strong> (${item.fuzzyScore}%)
                                 </div>
                                 <button type="button" onclick="acceptFuzzyCandidate(${idx})" class="bg-amber-600 hover:bg-amber-500 text-white font-bold px-2 py-0.5 rounded text-[10px] shrink-0 transition">
                                     ✓ Khớp ngay
@@ -4087,10 +4142,10 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                         <td class="p-2.5">${typeBadge}</td>
                         <td class="p-2.5">
                             <div class="flex items-center gap-1.5">
-                                <span class="font-mono text-cyan-300 font-bold text-xs truncate max-w-[180px]" title="${escapeHtml(item.filePathReq || 'Không có')}">
-                                    ${escapeHtml(item.filePathReq || '--')}
+                                <span class="font-mono text-cyan-300 font-bold text-xs truncate max-w-[140px]" title="${escapeHtml(item.fileNameReq || 'Không có')}">
+                                    ${escapeHtml(item.fileNameReq || '--')}
                                 </span>
-                                <button type="button" onclick="promptEditRequestedFilePath(${idx})" class="text-slate-500 hover:text-amber-400 text-[10px]" title="Sửa đường dẫn file cần tìm">
+                                <button type="button" onclick="promptEditRequestedFileName(${idx})" class="text-slate-500 hover:text-amber-400 text-[10px]" title="Sửa tên file cần tìm">
                                     <i class="fa-solid fa-pen"></i>
                                 </button>
                             </div>
@@ -4164,7 +4219,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
             renderLocalExcelPreviewTable();
             renderUnassignedDrawer();
-            showToast(`Đã khớp đường dẫn "${getDisplayedLocalDiskPath(item.matchedFile)}" cho dòng #${item.rowIdx}!`, 'success');
+            showToast(`Đã khớp file "${item.matchedFile.name}" cho dòng #${item.rowIdx}!`, 'success');
         }
 
         /**
@@ -4201,18 +4256,18 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         }
 
         /**
-         * 5. Sửa đường dẫn file cần tìm trực tiếp
+         * 5. Sửa tên file cần tìm (fileNameReq) trực tiếp
          */
-        function promptEditRequestedFilePath(idx) {
+        function promptEditRequestedFileName(idx) {
             const item = stagedMatchedLibraryPosts[idx];
             if (!item) return;
 
-            const current = item.filePathReq || '';
-            const newPath = prompt(`Nhập đường dẫn file trên máy tính cho dòng #${item.rowIdx}:`, current);
+            const current = item.fileNameReq || '';
+            const newName = prompt(`Nhập tên file trên máy tính cho dòng #${item.rowIdx}:`, current);
 
-            if (newPath !== null) {
-                const cleaned = String(newPath).trim();
-                item.filePathReq = cleaned;
+            if (newName !== null) {
+                const cleaned = cleanExtractFilename(newName);
+                item.fileNameReq = cleaned;
                 item.manuallyAssigned = false;
                 item.matchedFile = null;
 
@@ -4227,9 +4282,9 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 renderUnassignedDrawer();
 
                 if (item.matchedFile) {
-                    showToast(`✓ Đã tìm thấy và khớp đường dẫn "${getDisplayedLocalDiskPath(item.matchedFile)}"!`, 'success');
+                    showToast(`✓ Đã tìm thấy và khớp file "${item.matchedFile.name}"!`, 'success');
                 } else {
-                    showToast(`Đã cập nhật đường dẫn cần tìm: "${cleaned}". Vẫn chưa thấy file trong các tệp đã nạp.`, 'warning');
+                    showToast(`Đã cập nhật tên cần tìm: "${cleaned}". Vẫn chưa thấy file trong các tệp đã nạp.`, 'warning');
                 }
             }
         }
@@ -4260,8 +4315,8 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 "STT DÒNG": m.rowIdx,
                 "THƯ MỤC KHO": m.folderName,
                 "LOẠI MEDIA": m.mediaType,
-                "ĐƯỜNG DẪN FILE ĐANG THIẾU": m.filePathReq,
-                "GỢI Ý ĐƯỜNG DẪN": m.fuzzyCandidate ? getDisplayedLocalDiskPath(m.fuzzyCandidate) : "Không tìm thấy đường dẫn gần giống",
+                "TÊN FILE ĐANG THIẾU": m.fileNameReq,
+                "GỢI Ý TƯƠNG ĐỒNG": m.fuzzyCandidate ? m.fuzzyCandidate.name : "Không tìm thấy file gần giống",
                 "ĐỘ KHỚP (%)": m.fuzzyScore || 0,
                 "NỘI DUNG CAPTION": m.content
             }));
@@ -4301,7 +4356,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
             let filtered = unassigned;
             if (searchVal) {
-                filtered = filtered.filter(f => getDisplayedLocalDiskPath(f).toLowerCase().includes(searchVal));
+                filtered = filtered.filter(f => f.name.toLowerCase().includes(searchVal));
             }
 
             if (!filtered.length) {
@@ -4310,14 +4365,12 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             }
 
             grid.innerHTML = filtered.map(f => {
-                const fileIndex = loadedLocalFilesList.indexOf(f);
                 const isVideo = f.type.startsWith('video/');
                 const objUrl = URL.createObjectURL(f);
                 const sizeMb = (f.size / (1024 * 1024)).toFixed(2);
-                const displayPath = getDisplayedLocalDiskPath(f);
 
                 return `
-                    <div onclick="selectUnassignedFileForRow(${fileIndex})" class="p-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-cyan-500 cursor-pointer transition flex flex-col justify-between group shadow">
+                    <div onclick="selectUnassignedFileForRow('${escapeHtml(f.name)}')" class="p-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-cyan-500 cursor-pointer transition flex flex-col justify-between group shadow">
                         <div class="relative aspect-video rounded-lg overflow-hidden bg-slate-950 flex items-center justify-center mb-1.5">
                             ${isVideo ? `
                                 <div class="text-rose-400 text-xl"><i class="fa-solid fa-circle-play"></i></div>
@@ -4325,17 +4378,17 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                                 <img src="${objUrl}" class="w-full h-full object-cover">
                             `}
                         </div>
-                        <div class="text-[10px] text-slate-200 font-bold font-mono truncate" title="${escapeHtml(displayPath)}">${escapeHtml(displayPath)}</div>
+                        <div class="text-[10px] text-slate-200 font-bold font-mono truncate" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</div>
                         <div class="text-[9px] text-slate-500">${sizeMb} MB · Click để gán</div>
                     </div>
                 `;
             }).join('');
         }
 
-        function selectUnassignedFileForRow(fileIndex) {
+        function selectUnassignedFileForRow(fileName) {
             if (currentTargetRowForPicker === null || !stagedMatchedLibraryPosts[currentTargetRowForPicker]) return;
 
-            const targetFile = loadedLocalFilesList[fileIndex];
+            const targetFile = loadedLocalFilesList.find(f => f.name === fileName);
             if (!targetFile) {
                 showToast('Không tìm thấy tệp trong bộ nhớ nạp!', 'warning');
                 return;
@@ -4350,7 +4403,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             closeUnassignedPickerModal();
             renderLocalExcelPreviewTable();
             renderUnassignedDrawer();
-            showToast(`✓ Đã gán tệp "${getDisplayedLocalDiskPath(targetFile)}" cho dòng #${item.rowIdx}!`, 'success');
+            showToast(`✓ Đã gán tệp "${targetFile.name}" cho dòng #${item.rowIdx}!`, 'success');
         }
 
         function handleRowDragOver(e, rowIdx) {
@@ -4381,24 +4434,23 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         function assignSingleMatchedFile(index, file) {
             if (!file || !stagedMatchedLibraryPosts[index]) return;
 
-            const pathKey = getLocalDiskFilePathKey(file);
-            let storedFile = pathKey ? localDiskFilesMap.get(pathKey) : null;
-            if (!storedFile && loadedLocalFilesList.includes(file)) storedFile = file;
-            if (!storedFile) {
+            const clean = cleanExtractFilename(file.name);
+            const nameKey = clean.toLowerCase();
+
+            if (!localDiskFilesMap.has(nameKey)) {
                 loadedLocalFilesList.push(file);
-                storedFile = file;
-                if (pathKey) localDiskFilesMap.set(pathKey, file);
+                localDiskFilesMap.set(nameKey, file);
                 document.getElementById('local-disk-files-stat').innerText = `${loadedLocalFilesList.length} tệp đã nạp`;
             }
 
-            stagedMatchedLibraryPosts[index].matchedFile = storedFile;
+            stagedMatchedLibraryPosts[index].matchedFile = file;
             stagedMatchedLibraryPosts[index].manuallyAssigned = true;
             stagedMatchedLibraryPosts[index].matchType = 'manual_assigned';
             stagedMatchedLibraryPosts[index].fuzzyCandidate = null;
 
             renderLocalExcelPreviewTable();
             renderUnassignedDrawer();
-            showToast(`✓ Đã nạp và gán file "${getDisplayedLocalDiskPath(storedFile)}" cho dòng #${stagedMatchedLibraryPosts[index].rowIdx}!`, 'success');
+            showToast(`✓ Đã nạp và gán file "${file.name}" cho dòng #${stagedMatchedLibraryPosts[index].rowIdx}!`, 'success');
         }
 
         function toggleUnassignedDrawer() {
@@ -4442,7 +4494,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                         <div class="relative aspect-video rounded overflow-hidden bg-slate-950 flex items-center justify-center">
                             ${isVideo ? `<i class="fa-solid fa-film text-rose-400 text-sm"></i>` : `<img src="${objUrl}" class="w-full h-full object-cover">`}
                         </div>
-                        <div class="text-[10px] font-mono text-slate-200 truncate" title="${escapeHtml(getDisplayedLocalDiskPath(f))}">${escapeHtml(getDisplayedLocalDiskPath(f))}</div>
+                        <div class="text-[10px] font-mono text-slate-200 truncate" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</div>
                         <div class="flex items-center justify-between text-[9px] text-slate-400">
                             <span>${sizeMb}MB</span>
                             <button type="button" onclick="openMediaLightbox('${isVideo ? 'video' : 'photo'}', '${objUrl}', '${escapeHtml(f.name)}')" class="text-cyan-400 hover:underline">Xem</button>
@@ -4719,7 +4771,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             updateSyncCycleUI();
         }
 
-        function recordFollowerSnapshot(pageId, count, likesObj = null, persist = true) {
+        function recordFollowerSnapshot(pageId, count, likesObj = null) {
             if (!followerHistoryLogs[pageId]) followerHistoryLogs[pageId] = [];
             const now = Date.now();
             const last = followerHistoryLogs[pageId][followerHistoryLogs[pageId].length - 1];
@@ -4737,10 +4789,8 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     likesMonth: Number(monthLikes) || 0
                 });
                 if (followerHistoryLogs[pageId].length > 500) followerHistoryLogs[pageId].shift();
-                if (persist) saveFollowerHistoryToStorage();
-                return true;
+                saveFollowerHistoryToStorage();
             }
-            return false;
         }
 
         function calculateFollowerChanges(pageId) {
@@ -4780,23 +4830,11 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
         function openPublisherModal() {
             selectedPublisherSourceLibraryPostId = null;
-            setPublishExecutionMode('now');
-            setPublisherType('reel');
-            const rotationSelect = document.getElementById('pub-now-library-distribution');
-            if (rotationSelect) rotationSelect.value = 'rotate';
-            const rotationCount = document.getElementById('pub-now-library-post-count');
-            if (rotationCount) rotationCount.value = '';
             populatePublisherPagesList();
             populateFolderDropdownSelects();
             renderPublisherMultiLibrarySelection();
             updatePublisherPreview();
             document.getElementById('publisher-modal').classList.remove('hidden');
-        }
-
-        function openReelPublisherModal() {
-            selectedPublisherLibraryPostIds = [];
-            selectedPublisherSourceLibraryPostId = null;
-            openPublisherModal();
         }
 
         function closePublisherModal() {
@@ -4935,8 +4973,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         // 'post'/'link' -> không lọc định dạng (cho phép chọn cả bài Text làm nội dung mẫu).
         function getPublisherLibraryTypeFilter() {
             if (publisherType === 'photo') return ['photo'];
-            if (publisherType === 'video') return ['video'];
-            if (publisherType === 'reel') return ['reel'];
+            if (publisherType === 'video' || publisherType === 'reel') return ['video', 'reel'];
             return null;
         }
 
@@ -4960,7 +4997,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
             if (typeHint) {
                 if (typeFilter) {
-                    const label = publisherType === 'photo' ? 'PHOTO' : publisherType === 'reel' ? 'REEL' : 'VIDEO';
+                    const label = publisherType === 'photo' ? 'PHOTO' : 'VIDEO / REEL';
                     typeHint.innerText = `🔎 Đang lọc theo định dạng phù hợp: chỉ hiện bài viết ${label}.`;
                     typeHint.classList.remove('hidden');
                 } else {
@@ -5023,7 +5060,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             if (!wrap) return;
 
             const validSelectedCount = postLibrary.filter(item => selectedPublisherLibraryPostIds.includes(item.id)).length;
-            wrap.classList.toggle('hidden', publishExecutionMode !== 'now' || validSelectedCount < 1);
+            wrap.classList.toggle('hidden', publishExecutionMode !== 'now' || validSelectedCount < 2);
 
             const modeSelect = document.getElementById('pub-now-library-distribution');
             const quantityWrap = document.getElementById('pub-now-library-quantity-wrap');
@@ -5155,7 +5192,6 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 "TÊN FANPAGE": p.name,
                 "PAGE ID": p.pageId,
                 "PAGE ACCESS TOKEN": p.token,
-                "TÊN BM": p.bmName || '',
                 "TỔNG FOLLOWER": p.currentFollowers || 0,
                 "LIKES HÔM NAY": p.postLikesToday || 0,
                 "LIKES TUẦN NÀY": p.postLikesWeek || 0,
@@ -5164,7 +5200,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 "CẬP NHẬT LẦN CUỐI": p.lastUpdated || "--"
             }));
             const ws = XLSX.utils.json_to_sheet(data);
-            ws['!cols'] = [{ wch: 30 }, { wch: 20 }, { wch: 60 }, { wch: 30 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 20 }];
+            ws['!cols'] = [{ wch: 30 }, { wch: 20 }, { wch: 60 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 20 }];
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, "Backup_Fanpages");
             XLSX.writeFile(wb, `Backup_Fanpages_${new Date().toISOString().slice(0, 10)}.xlsx`);
@@ -5173,7 +5209,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
         function exportBackupText() {
             if (!pagesList.length) { showToast('Không có Fanpage nào để xuất!', 'warning'); return; }
-            const txt = pagesList.map(p => `${p.name} | ${p.pageId} | ${p.token} | ${p.bmName || ''}`).join('\n');
+            const txt = pagesList.map(p => `${p.name} | ${p.pageId} | ${p.token}`).join('\n');
             const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
@@ -5203,7 +5239,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
         function copyBackupToClipboard() {
             if (!pagesList.length) { showToast('Không có Fanpage nào để sao chép!', 'warning'); return; }
-            const txt = pagesList.map(p => `${p.name} | ${p.pageId} | ${p.token} | ${p.bmName || ''}`).join('\n');
+            const txt = pagesList.map(p => `${p.name} | ${p.pageId} | ${p.token}`).join('\n');
             const textArea = document.createElement('textarea');
             textArea.value = txt;
             document.body.appendChild(textArea);
@@ -5220,28 +5256,6 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
         function toggleSelectAllPages(master) {
             document.querySelectorAll('.page-row-checkbox').forEach(cb => cb.checked = master.checked);
             updatePageSelectionState();
-        }
-
-        function selectVisiblePagesByCount() {
-            const boxes = [...document.querySelectorAll('#pages-table-body .page-row-checkbox')];
-            if (!boxes.length) {
-                showToast('Không có Page nào trong danh sách đang hiển thị để chọn.', 'warning');
-                return;
-            }
-
-            const input = document.getElementById('page-select-count');
-            const requestedCount = Math.max(1, Number.parseInt(input?.value, 10) || 1);
-            const selectedCount = Math.min(requestedCount, boxes.length);
-            boxes.forEach((box, index) => { box.checked = index < selectedCount; });
-            if (input) input.value = String(selectedCount);
-            updatePageSelectionState();
-            showToast(`Đã chọn ${selectedCount} Page theo danh sách đang hiển thị.`, selectedCount < requestedCount ? 'warning' : 'success');
-        }
-
-        function clearPageSelection() {
-            document.querySelectorAll('#pages-table-body .page-row-checkbox').forEach(box => { box.checked = false; });
-            updatePageSelectionState();
-            showToast('Đã bỏ chọn các Page trong danh sách đang hiển thị.', 'info');
         }
 
         function populateBulkPageBatchTargets() {
@@ -7011,7 +7025,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 btnBulk.className = 'px-4 py-2 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white transition flex items-center gap-1.5';
                 timingBox.classList.add('hidden');
                 desc.innerText = '⚡ Phát hành bài viết trực tiếp ngay lập tức qua Graph API v24.0.';
-                btnSubmit.innerHTML = '<i class="fa-solid fa-clapperboard text-base"></i> Đăng Reel ngay';
+                btnSubmit.innerHTML = '<i class="fa-solid fa-paper-plane text-base"></i> Đăng Trực Tiếp Qua Graph API Ngay Lập Tức';
                 btnSubmit.className = 'w-full bg-gradient-to-r from-orange-600 via-amber-600 to-red-600 hover:from-orange-500 hover:to-red-500 font-bold py-3.5 rounded-xl transition flex items-center justify-center gap-2 text-white shadow-xl glow-orange text-sm';
                 updatePublisherNowLibraryDistributionControl();
             } else {
@@ -7986,23 +8000,12 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             showToast(`Đã xử lý ${targets.length} Page: ${successCount} thành công, ${failedCount} lỗi.`, failedCount ? (successCount ? 'warning' : 'error') : 'success');
         }
 
-        let pageSearchRenderTimer = null;
-
-        function schedulePageRender() {
-            clearTimeout(pageSearchRenderTimer);
-            pageSearchRenderTimer = setTimeout(() => {
-                pageSearchRenderTimer = null;
-                renderPages();
-            }, 180);
-        }
-
         function renderPages() {
             const tbody = document.getElementById('pages-table-body');
             const emptyState = document.getElementById('empty-state');
             const badge = document.getElementById('page-count-badge');
             populatePageBatchFilter();
             const batchFilter = document.getElementById('page-batch-filter')?.value || 'all';
-            const changesByPageId = new Map();
             
             const searchVal = (document.getElementById('page-search')?.value || '').toLowerCase();
             const periodVal = document.getElementById('follower-period-select')?.value || 'day';
@@ -8013,7 +8016,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
             let filtered = pagesList.filter(p => {
                 if (batchFilter !== 'all' && getPageImportBatchKey(p) !== batchFilter) return false;
-                const matchSearch = p.name.toLowerCase().includes(searchVal) || p.pageId.includes(searchVal) || String(p.bmName || '').toLowerCase().includes(searchVal);
+                const matchSearch = p.name.toLowerCase().includes(searchVal) || p.pageId.includes(searchVal);
                 if (!matchSearch) return false;
 
                 if (statusFilter === 'online' && p.error) return false;
@@ -8021,7 +8024,6 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 if (avatarChangeFilter !== 'all' && getAvatarChangeStatus(p) !== avatarChangeFilter) return false;
 
                 const changes = calculateFollowerChanges(p.id);
-                changesByPageId.set(p.id, changes);
                 let currentChange = changes.dayChange;
                 if (periodVal === 'week') currentChange = changes.weekChange;
                 if (periodVal === 'month') currentChange = changes.monthChange;
@@ -8035,8 +8037,8 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             });
 
             filtered.sort((a, b) => {
-                const changesA = changesByPageId.get(a.id);
-                const changesB = changesByPageId.get(b.id);
+                const changesA = calculateFollowerChanges(a.id);
+                const changesB = calculateFollowerChanges(b.id);
                 
                 let changeValA = changesA.dayChange;
                 let changeValB = changesB.dayChange;
@@ -8057,14 +8059,14 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             if (!filtered.length) {
                 tbody.innerHTML = '';
                 if (emptyState) emptyState.classList.remove('hidden');
-                renderDashboardSummaryCards([], changesByPageId);
+                renderDashboardSummaryCards([]);
                 return;
             }
 
             if (emptyState) emptyState.classList.add('hidden');
 
             tbody.innerHTML = filtered.map((p) => {
-                const changes = changesByPageId.get(p.id);
+                const changes = calculateFollowerChanges(p.id);
                 let selectedChange = changes.dayChange;
                 let periodTag = '24h';
                 if (periodVal === 'week') { selectedChange = changes.weekChange; periodTag = '7 Ngày'; }
@@ -8102,7 +8104,6 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                                     <a href="https://facebook.com/${p.pageId}" target="_blank" class="font-bold text-white text-xs hover:text-blue-400 transition truncate block">${escapeHtml(p.name)}</a>
                                     <span class="text-[10px] text-slate-500 font-mono">ID: ${p.pageId}</span>
                                     <span class="text-[9px] text-indigo-300 truncate block mt-0.5">Lô: ${escapeHtml(p.importBatchName || 'Page chưa phân lô')}</span>
-                                    <span class="text-[9px] text-cyan-300 truncate block mt-0.5" title="Tên BM được lưu cố định khi nhập">Tên BM: ${escapeHtml(p.bmName || 'Chưa gán')}</span>
                                 </div>
                             </div>
                         </td>
@@ -8141,11 +8142,11 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 `;
             }).join('');
 
-            renderDashboardSummaryCards(filtered, changesByPageId);
+            renderDashboardSummaryCards(filtered);
             updatePageSelectionState();
         }
 
-        function renderDashboardSummaryCards(list, changesByPageId) {
+        function renderDashboardSummaryCards(list) {
             const container = document.getElementById('dashboard-summary');
             if (!container) return;
 
@@ -8155,7 +8156,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             let totalGrowing = 0;
             let totalDeclining = 0;
             list.forEach(p => {
-                const ch = changesByPageId.get(p.id).dayChange;
+                const ch = calculateFollowerChanges(p.id).dayChange;
                 if (ch > 0) totalGrowing++;
                 if (ch < 0) totalDeclining++;
             });
@@ -8220,8 +8221,6 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             // kỳ kế tiếp thay vì báo động sai cho người dùng.
             let realTokenErrors = 0;
             let transientSkips = 0;
-            let followerHistoryChanged = false;
-            let followerHistoryPending = 0;
 
             for (let page of pagesList) {
                 try {
@@ -8239,15 +8238,7 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                     page.lastUpdated = new Date().toLocaleTimeString('vi-VN');
 
                     const likesObj = getPagePostLikesMetrics(page);
-                    if (recordFollowerSnapshot(page.id, page.currentFollowers, likesObj, false)) {
-                        followerHistoryChanged = true;
-                        followerHistoryPending++;
-                        if (followerHistoryPending >= 50) {
-                            saveFollowerHistoryToStorage();
-                            followerHistoryChanged = false;
-                            followerHistoryPending = 0;
-                        }
-                    }
+                    recordFollowerSnapshot(page.id, page.currentFollowers, likesObj);
                 } catch (err) {
                     const classified = err.fbClassified;
 
@@ -8272,7 +8263,6 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                 await new Promise(res => setTimeout(res, 300));
             }
 
-            if (followerHistoryChanged) saveFollowerHistoryToStorage();
             savePagesToStorage();
             renderPages();
 
@@ -8523,7 +8513,6 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
 
             let added = 0;
             const importBatch = createPageImportBatch('import-token-batch-name');
-            const bmName = String(document.getElementById('import-token-bm-name')?.value || '').trim();
             selected.forEach(p => {
                 const exist = pagesList.find(x => x.pageId === p.pageId);
                 if (!exist) {
@@ -8532,7 +8521,6 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
                         name: p.name,
                         pageId: p.pageId,
                         token: p.token,
-                        bmName: bmName,
                         addedAt: Date.now(),
                         avatarChangeStatus: 'pending',
                         importBatchId: importBatch.id,
@@ -8555,166 +8543,40 @@ Page Mỹ Phẩm | 100000000000002 | EAAB... | BM Thương hiệu ABC"
             fetchAllPages(true);
         }
 
-        function normalizePageImportHeader(value) {
-            return String(value ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim();
-        }
-
-        function splitPageImportLine(line) {
-            if (line.includes('|')) return line.split('|');
-            if (line.includes('\t')) return line.split('\t');
-            const delimiter = line.includes(';') ? ';' : ',';
-            const fields = [];
-            let field = '';
-            let quoted = false;
-            for (let i = 0; i < line.length; i++) {
-                const ch = line[i];
-                if (ch === '"') {
-                    if (quoted && line[i + 1] === '"') { field += '"'; i++; }
-                    else quoted = !quoted;
-                } else if (ch === delimiter && !quoted) {
-                    fields.push(field.trim());
-                    field = '';
-                } else {
-                    field += ch;
-                }
-            }
-            fields.push(field.trim());
-            return fields;
-        }
-
-        function parseManualPageRows(raw) {
-            const rows = [];
-            let columns = null;
-            String(raw || '').replace(/^\uFEFF/, '').split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#')).forEach(line => {
-                const parts = splitPageImportLine(line).map(value => String(value ?? '').trim());
-                if (parts.length < 3) return;
-                const candidate = getPageImportColumns(parts);
-                if (candidate.name >= 0 && candidate.pageId >= 0 && candidate.token >= 0) {
-                    columns = candidate;
-                    return;
-                }
-                const name = String(parts[columns?.name >= 0 ? columns.name : 0] || '').trim();
-                const pageId = String(parts[columns?.pageId >= 0 ? columns.pageId : 1] || '').trim();
-                const token = String(parts[columns?.token >= 0 ? columns.token : 2] || '').trim();
-                const bmName = String(parts[columns?.bmName >= 0 ? columns.bmName : 3] || '').trim();
-                if (name && pageId && token) rows.push({ name, pageId, token, bmName });
-            });
-            return rows;
-        }
-
-        function getPageImportColumns(headerRow) {
-            const normalized = headerRow.map(normalizePageImportHeader);
-            const find = aliases => normalized.findIndex(value => aliases.includes(value));
-            return {
-                name: find(['ten fanpage', 'ten page', 'page name', 'fanpage name', 'name', 'fanpage']),
-                pageId: find(['page id', 'id page', 'facebook page id', 'id fanpage', 'id']),
-                token: find(['page access token', 'access token', 'page token', 'token']),
-                bmName: find(['ten bm', 'bm name', 'business manager', 'ten business manager', 'bm'])
-            };
-        }
-
-        function extractPageRowsFromWorkbook(workbook) {
-            const imported = [];
-            (workbook.SheetNames || []).forEach(sheetName => {
-                const sheet = workbook.Sheets[sheetName];
-                if (!sheet) return;
-                const grid = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: false });
-                if (!grid.length) return;
-                let headerIndex = -1;
-                let columns = null;
-                for (let i = 0; i < Math.min(grid.length, 20); i++) {
-                    const candidate = getPageImportColumns(grid[i].map(value => String(value ?? '')));
-                    if (candidate.pageId >= 0 && candidate.token >= 0) {
-                        headerIndex = i;
-                        columns = candidate;
-                        break;
-                    }
-                }
-                if (headerIndex < 0) columns = { name: 0, pageId: 1, token: 2, bmName: 3 };
-                const startIndex = headerIndex >= 0 ? headerIndex + 1 : 0;
-                for (let i = startIndex; i < grid.length; i++) {
-                    const row = grid[i] || [];
-                    const name = String(row[columns.name >= 0 ? columns.name : 0] ?? '').trim();
-                    const pageId = String(row[columns.pageId] ?? '').trim();
-                    const token = String(row[columns.token] ?? '').trim();
-                    const bmName = String(row[columns.bmName >= 0 ? columns.bmName : 3] ?? '').trim();
-                    if (name && pageId && token) imported.push({ name, pageId, token, bmName });
-                }
-            });
-            return imported;
-        }
-
-        function setImportPageFileStatus(message, isError = false) {
-            const status = document.getElementById('import-pages-file-status');
-            if (!status) return;
-            status.textContent = message;
-            status.className = 'text-[10px] mt-2 ' + (isError ? 'text-red-300' : 'text-emerald-300');
-        }
-
-        async function handleImportPagesFile(event) {
-            const file = event.target.files && event.target.files[0];
-            if (!file) return;
-            const input = document.getElementById('import-pages-data');
-            const extension = (file.name.match(/\.[^.]+$/) || [''])[0].toLowerCase();
-            setImportPageFileStatus('Đang đọc ' + file.name + '...');
-            try {
-                let rows = [];
-                if (extension === '.txt') {
-                    const text = (await file.text()).replace(/^\uFEFF/, '');
-                    rows = parseManualPageRows(text);
-                } else if (['.xlsx', '.xls', '.csv'].includes(extension)) {
-                    if (!window.XLSX) throw new Error('Thư viện đọc Excel chưa tải xong. Vui lòng thử lại sau.');
-                    const buffer = await file.arrayBuffer();
-                    const workbook = XLSX.read(buffer, { type: 'array', raw: false });
-                    rows = extractPageRowsFromWorkbook(workbook);
-                } else {
-                    throw new Error('Định dạng file chưa được hỗ trợ. Hãy chọn .TXT, .XLSX, .XLS hoặc .CSV.');
-                }
-                input.value = rows.map(row => [row.name, row.pageId, row.token, row.bmName || ''].join(' | ')).join('\n');
-                setImportPageFileStatus('Đã nạp ' + file.name + ': nhận diện ' + rows.length + ' dòng hợp lệ. Hãy kiểm tra nội dung rồi bấm “Thực Hiện Import Manual”.');
-                if (!rows.length) showToast('Chưa tìm thấy dòng hợp lệ. Kiểm tra định dạng Tên Page | Page ID | Token hoặc các cột Excel.', 'warning');
-            } catch (error) {
-                console.error('Lỗi đọc file import Fanpage:', error);
-                setImportPageFileStatus(error.message || 'Không đọc được file.', true);
-                showToast(error.message || 'Không đọc được file import.', 'error');
-            } finally {
-                event.target.value = '';
-            }
-        }
-
         function importPages() {
             const raw = document.getElementById('import-pages-data').value.trim();
             if (!raw) { showToast('Vui lòng nhập danh sách Fanpage!', 'warning'); return; }
 
-            const importedRows = parseManualPageRows(raw);
-            if (!importedRows.length) {
-                showToast('Không tìm thấy dòng hợp lệ. Dùng định dạng Tên Page | Page ID | Token | Tên BM.', 'warning');
-                return;
-            }
+            const lines = raw.split('\n');
             let added = 0;
             const importBatch = createPageImportBatch('import-manual-batch-name');
-            const defaultBmName = String(document.getElementById('import-manual-bm-name')?.value || '').trim();
 
-            importedRows.forEach(row => {
-                if (row.name && row.pageId && row.token && !pagesList.some(p => p.pageId === row.pageId)) {
-                    pagesList.push({
-                        id: 'page_' + Date.now() + '_' + Math.random().toString(36).substring(2,6),
-                        name: row.name,
-                        pageId: row.pageId,
-                        token: row.token,
-                        bmName: row.bmName || defaultBmName,
-                        addedAt: Date.now(),
-                        avatarChangeStatus: 'pending',
-                        importBatchId: importBatch.id,
-                        importBatchName: importBatch.name,
-                        currentFollowers: 0,
-                        postLikesToday: 0,
-                        postLikesWeek: 0,
-                        postLikesMonth: 0,
-                        lastUpdated: 'Vừa import',
-                        error: false
-                    });
-                    added++;
+            lines.forEach(line => {
+                const parts = line.split('|').map(s => s.trim());
+                if (parts.length >= 3) {
+                    const name = parts[0];
+                    const pageId = parts[1];
+                    const token = parts[2];
+
+                    if (name && pageId && token && !pagesList.some(p => p.pageId === pageId)) {
+                        pagesList.push({
+                            id: 'page_' + Date.now() + '_' + Math.random().toString(36).substring(2,6),
+                            name: name,
+                            pageId: pageId,
+                            token: token,
+                            addedAt: Date.now(),
+                            avatarChangeStatus: 'pending',
+                            importBatchId: importBatch.id,
+                            importBatchName: importBatch.name,
+                            currentFollowers: 0,
+                            postLikesToday: 0,
+                            postLikesWeek: 0,
+                            postLikesMonth: 0,
+                            lastUpdated: 'Vừa import',
+                            error: false
+                        });
+                        added++;
+                    }
                 }
             });
 
